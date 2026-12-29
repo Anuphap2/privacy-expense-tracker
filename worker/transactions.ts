@@ -1,5 +1,8 @@
 import { Hono } from "hono";
-import type { AppBindings } from "./auth";
+
+export interface AppBindings {
+  Bindings: Env;
+}
 
 interface TransactionRow {
   id: string;

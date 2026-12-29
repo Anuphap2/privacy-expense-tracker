@@ -1,6 +1,8 @@
-# SlipLedger (Local-First Privacy Expense Tracker — Cloudflare Edition)
+# SlipLedger (Local-First Privacy Expense Tracker: Cloudflare Edition)
 
 เว็บแอพบันทึกรายรับ-รายจ่ายแบบ PWA ที่อ่านสลิปธนาคารไทยบนเครื่องผู้ใช้ 100% ด้วย HTML5 Canvas + `tesseract.js` และซิงก์เฉพาะข้อมูลตัวเลขขึ้น Cloudflare D1 ผ่าน Hono บน Cloudflare Workers
+
+> **สถานะปัจจุบัน (MVP Mode):** เปิดเข้าใช้งาน Dashboard ได้ทันทีโดยไม่ต้องล็อกอิน (โค้ด Single-User JWT Auth เก็บไว้ใน Git history commit `5f8b6cd` หากต้องการนำกลับมาเปิดใช้ภายหลัง)
 
 ## หลักการความเป็นส่วนตัว (Strict Privacy)
 - รูปภาพสลิปทั้งหมดถูกประมวลผลด้วย HTML5 Canvas + `tesseract.js` (`tha+eng`) ในเบราว์เซอร์เท่านั้น
@@ -14,20 +16,15 @@
    ```bash
    npm install
    ```
-2. สร้างไฟล์ `.dev.vars` (คัดลอกจาก `.dev.vars.example`):
-   ```env
-   APP_PASSWORD=your-secret-pin
-   JWT_SECRET=your-long-random-secret-key
-   ```
-3. สร้างตารางใน Local D1:
+2. สร้างตารางใน Local D1:
    ```bash
    npm run db:migrate:local
    ```
-4. รัน Dev Server (เสิร์ฟทั้ง React Frontend และ Hono Worker API ภายใต้โดเมนเดียวกัน):
+3. รัน Dev Server:
    ```bash
    npm run dev
    ```
-5. รัน Unit Tests และ Production Build:
+4. รัน Unit Tests และ Production Build:
    ```bash
    npm test
    npm run build
@@ -35,20 +32,11 @@
 
 ## การ Deploy ขึ้น Cloudflare (Free Tier)
 
-1. สร้างฐานข้อมูล Cloudflare D1 และนำ `database_id` มาใส่ใน `wrangler.jsonc`:
-   ```bash
-   npx wrangler d1 create expense-tracker-db
-   ```
-2. รัน Migration บน Remote D1:
+1. รัน Migration บน Remote D1:
    ```bash
    npm run db:migrate:remote
    ```
-3. ตั้งค่า Secrets สำหรับระบบล็อกอิน Single-User:
-   ```bash
-   npx wrangler secret put APP_PASSWORD
-   npx wrangler secret put JWT_SECRET
-   ```
-4. Build และ Deploy:
+2. Build และ Deploy:
    ```bash
    npm run deploy
    ```
