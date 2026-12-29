@@ -1,5 +1,6 @@
 import { useRef, useState, type DragEvent } from "react";
 import { ClipboardPaste, FileImage, ShieldCheck, Upload } from "lucide-react";
+import { isSupportedSlipImage, normalizeImageFile } from "../lib/folderWatcher";
 
 interface SlipDropzoneProps {
   isProcessing: boolean;
@@ -21,7 +22,9 @@ export function SlipDropzone({
 
   function extractImages(fileList: FileList | null): File[] {
     if (!fileList) return [];
-    return Array.from(fileList).filter((file) => file.type.startsWith("image/"));
+    return Array.from(fileList)
+      .filter((file) => isSupportedSlipImage(file))
+      .map((file) => normalizeImageFile(file));
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {

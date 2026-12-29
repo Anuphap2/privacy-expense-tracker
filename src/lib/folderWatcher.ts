@@ -1,13 +1,26 @@
 const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|bmp|gif|heic|heif)$/i;
 const IGNORED_TEMP_REGEX = /(^\.|^thumbs\.db$|\.(tmp|part|crdownload|download)$)/i;
 
+const EXT_TO_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  gif: "image/gif",
+  heic: "image/heic",
+  heif: "image/heif",
+};
+
 const DB_NAME = "slipledger-folders-v1";
 const DB_VERSION = 1;
 const STORE_NAME = "folders";
 const FALLBACK_SEEN_STORAGE_KEY = "slipledger-fallback-folder-seen-v1";
 const MAX_SEEN_KEYS = 5000;
+const MAX_SCAN_DEPTH = 4;
 
 export type FolderPermissionState = "granted" | "prompt" | "denied";
+export type FolderImportMode = "latest5" | "all" | "newOnly";
 
 export interface ExtendedDirectoryHandle extends FileSystemDirectoryHandle {
   queryPermission?: (descriptor?: { mode?: "read" | "readwrite" }) => Promise<FolderPermissionState>;
@@ -54,6 +67,27 @@ export interface FileMetaLike {
   size: number;
   lastModified: number;
   type?: string;
+  relativePath?: string;
+}
+
+export interface ScannedSlipFile {
+  file: File;
+  relativePath: string;
+  name: string;
+  size: number;
+  lastModified: number;
+  type: string;
+}
+
+export function inferImageMimeType(fileName: string, currentType?: string): string {
+  if (currentType && currentType.startsWith("image/")) {
+    return currentType;
+  }
+  const match = fileName.toLowerCase().match(/\.([a-z0-9]+)$/);
+  if (match && EXT_TO_MIME[match[1]]) {
+    return EXT_TO_MIME[match[1]];
+  }
+  return currentType || "";
 }
 
 export function isSupportedSlipImage(file: Pick<FileMetaLike, "name" | "type">): boolean {
@@ -67,8 +101,22 @@ export function isSupportedSlipImage(file: Pick<FileMetaLike, "name" | "type">):
   return IMAGE_EXT_REGEX.test(trimmed);
 }
 
-export function buildFileFingerprint(file: Pick<FileMetaLike, "name" | "size" | "lastModified">): string {
-  return `${file.name}::${file.size}::${file.lastModified}`;
+export function normalizeImageFile(file: File): File {
+  const inferred = inferImageMimeType(file.name, file.type);
+  if (inferred && inferred !== file.type) {
+    return new File([file], file.name, {
+      type: inferred,
+      lastModified: file.lastModified,
+    });
+  }
+  return file;
+}
+
+export function buildFileFingerprint(
+  file: Pick<FileMetaLike, "name" | "size" | "lastModified" | "relativePath">
+): string {
+  const idPart = file.relativePath || file.name;
+  return `${idPart}::${file.size}::${file.lastModified}`;
 }
 
 export function diffNewSlipFiles<T extends FileMetaLike>(
@@ -170,21 +218,59 @@ export async function requestFolderPermission(
   }
 }
 
-export async function listImagesInDirectory(handle: ExtendedDirectoryHandle): Promise<File[]> {
-  const files: File[] = [];
+export async function listImagesInDirectory(
+  handle: ExtendedDirectoryHandle,
+  maxDepth = MAX_SCAN_DEPTH,
+  prefix = ""
+): Promise<ScannedSlipFile[]> {
+  const results: ScannedSlipFile[] = [];
+
   for await (const entry of handle.values()) {
-    if (entry.kind !== "file") continue;
-    if (!isSupportedSlipImage({ name: entry.name })) continue;
-    try {
-      const file = await (entry as FileSystemFileHandle).getFile();
-      if (file.size > 0 && isSupportedSlipImage(file)) {
-        files.push(file);
+    const entryName = entry.name;
+    if (entryName.startsWith(".")) {
+      continue;
+    }
+
+    const relPath = prefix ? `${prefix}/${entryName}` : entryName;
+
+    if (entry.kind === "directory") {
+      if (maxDepth > 0) {
+        try {
+          const nested = await listImagesInDirectory(
+            entry as ExtendedDirectoryHandle,
+            maxDepth - 1,
+            relPath
+          );
+          results.push(...nested);
+        } catch {
+          // Skip unreadable subdirectories
+        }
       }
+      continue;
+    }
+
+    if (entry.kind !== "file") continue;
+
+    try {
+      const rawFile = await (entry as FileSystemFileHandle).getFile();
+      if (rawFile.size <= 0 || !isSupportedSlipImage(rawFile)) {
+        continue;
+      }
+      const normalized = normalizeImageFile(rawFile);
+      results.push({
+        file: normalized,
+        relativePath: relPath,
+        name: normalized.name,
+        size: normalized.size,
+        lastModified: normalized.lastModified,
+        type: normalized.type,
+      });
     } catch {
       // Skip files that are still being written or locked by OS
     }
   }
-  return files;
+
+  return results;
 }
 
 export async function scanFolderForNewImages(
@@ -193,8 +279,8 @@ export async function scanFolderForNewImages(
   newFiles: File[];
   updatedRecord: WatchedFolderRecord;
 }> {
-  const files = await listImagesInDirectory(record.handle);
-  const { newFiles, nextSeenKeys, totalImages } = diffNewSlipFiles(files, record.seenKeys);
+  const scanned = await listImagesInDirectory(record.handle);
+  const { newFiles, nextSeenKeys, totalImages } = diffNewSlipFiles(scanned, record.seenKeys);
 
   const updatedRecord: WatchedFolderRecord = {
     ...record,
@@ -203,16 +289,23 @@ export async function scanFolderForNewImages(
     lastScanAt: new Date().toISOString(),
   };
 
-  return { newFiles, updatedRecord };
+  return {
+    newFiles: newFiles.map((item) => item.file),
+    updatedRecord,
+  };
 }
 
 export async function getLatestImagesFromFolder(
   handle: ExtendedDirectoryHandle,
-  limit = 5
-): Promise<File[]> {
-  const files = await listImagesInDirectory(handle);
-  files.sort((a, b) => b.lastModified - a.lastModified);
-  return files.slice(0, Math.max(1, limit));
+  limit?: number
+): Promise<{ files: File[]; totalImages: number }> {
+  const scanned = await listImagesInDirectory(handle);
+  scanned.sort((a, b) => b.lastModified - a.lastModified);
+  const selected = typeof limit === "number" ? scanned.slice(0, Math.max(1, limit)) : scanned;
+  return {
+    files: selected.map((item) => item.file),
+    totalImages: scanned.length,
+  };
 }
 
 function openFoldersDb(): Promise<IDBDatabase> {
@@ -286,9 +379,25 @@ export async function removeWatchedFolder(id: string): Promise<void> {
 }
 
 export function diffFallbackDirectorySelection(
-  files: File[],
-  folderKey: string
-): { newFiles: File[]; totalImages: number } {
+  rawFiles: File[],
+  folderKey: string,
+  mode: FolderImportMode = "latest5"
+): { selectedFiles: File[]; totalImages: number; skippedExisting: number } {
+  const imageItems = rawFiles
+    .filter((file) => file.size > 0 && isSupportedSlipImage(file))
+    .map((file) => {
+      const normalized = normalizeImageFile(file);
+      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+      return {
+        file: normalized,
+        relativePath: rel,
+        name: normalized.name,
+        size: normalized.size,
+        lastModified: normalized.lastModified,
+        type: normalized.type,
+      };
+    });
+
   let map: Record<string, string[]> = {};
   try {
     const raw = window.localStorage.getItem(FALLBACK_SEEN_STORAGE_KEY);
@@ -300,7 +409,7 @@ export function diffFallbackDirectorySelection(
   }
 
   const prevSeen = map[folderKey] ?? [];
-  const { newFiles, nextSeenKeys, totalImages } = diffNewSlipFiles(files, prevSeen);
+  const { newFiles, nextSeenKeys, totalImages } = diffNewSlipFiles(imageItems, prevSeen);
 
   map[folderKey] = nextSeenKeys;
   try {
@@ -309,5 +418,31 @@ export function diffFallbackDirectorySelection(
     // Ignore storage quota issues cleanly
   }
 
-  return { newFiles, totalImages };
+  if (mode === "all") {
+    const allSorted = [...imageItems].sort((a, b) => b.lastModified - a.lastModified);
+    return {
+      selectedFiles: allSorted.map((item) => item.file),
+      totalImages,
+      skippedExisting: 0,
+    };
+  }
+
+  if (mode === "latest5") {
+    // If there are new unseen files, prioritize them (newest up to 5 if first time);
+    // if user already saw all files, still pull latest 5 so choosing "latest5" always works as expected.
+    const pool = newFiles.length > 0 ? newFiles : imageItems;
+    const latest = [...pool].sort((a, b) => b.lastModified - a.lastModified).slice(0, 5);
+    return {
+      selectedFiles: latest.map((item) => item.file),
+      totalImages,
+      skippedExisting: Math.max(0, totalImages - latest.length),
+    };
+  }
+
+  // newOnly
+  return {
+    selectedFiles: newFiles.map((item) => item.file),
+    totalImages,
+    skippedExisting: Math.max(0, totalImages - newFiles.length),
+  };
 }

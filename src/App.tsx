@@ -14,6 +14,7 @@ import {
   shiftMonthValue,
 } from "./lib/format";
 import { consumeSharedSlipsFromCache } from "./lib/shareTarget";
+import { isSupportedSlipImage, normalizeImageFile } from "./lib/folderWatcher";
 import { createSlipOcrSession } from "./lib/slipReader";
 import type {
   CreateTransactionInput,
@@ -101,7 +102,9 @@ export function App() {
 
   const handleFilesSelected = useCallback(
     async (files: File[]) => {
-      const images = files.filter((file) => file.type.startsWith("image/"));
+      const images = files
+        .filter((file) => isSupportedSlipImage(file))
+        .map((file) => normalizeImageFile(file));
       if (images.length === 0) {
         pushToast("warning", "ไม่พบไฟล์รูปภาพ", "กรุณาเลือกไฟล์รูปสลิป (.png, .jpg, .webp)");
         return;

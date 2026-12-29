@@ -27,13 +27,20 @@ import {
   supportsDirectoryPicker,
   supportsFileSystemObserver,
   type FileSystemObserverLike,
+  type FolderImportMode,
   type FolderPermissionState,
   type WatchedFolderRecord,
 } from "../lib/folderWatcher";
 import type { ToastVariant } from "./ToastContainer";
 
-const BANK_FOLDER_PRESETS = ["กรุงไทย", "K-PLUS", "SCB", "กรุงเทพ"] as const;
+const BANK_FOLDER_PRESETS = ["Krungthai NEXT", "K-PLUS", "SCB", "กรุงเทพ"] as const;
 const POLL_INTERVAL_MS = 5000;
+
+const IMPORT_MODE_OPTIONS: Array<{ value: FolderImportMode; label: string }> = [
+  { value: "latest5", label: "อ่านล่าสุด 5 ใบ + ดักจับใหม่" },
+  { value: "all", label: "อ่านทั้งหมด + ดักจับใหม่" },
+  { value: "newOnly", label: "ดักจับเฉพาะรูปใหม่หลังจากนี้" },
+];
 
 interface FolderWatcherPanelProps {
   ocrProcessing: boolean;
@@ -70,7 +77,7 @@ export function FolderWatcherPanel({
   const [loadingFolders, setLoadingFolders] = useState(true);
   const [scanningId, setScanningId] = useState<string | null>(null);
   const [labelInput, setLabelInput] = useState("");
-  const [importExistingOnAdd, setImportExistingOnAdd] = useState(false);
+  const [importMode, setImportMode] = useState<FolderImportMode>("latest5");
   const [pendingBatches, setPendingBatches] = useState<Record<string, PendingFolderBatch>>({});
 
   const fallbackInputRef = useRef<HTMLInputElement | null>(null);
@@ -160,14 +167,14 @@ export function FolderWatcherPanel({
             onNotify(
               "info",
               `พบสลิปใหม่ ${newFiles.length} รูปใน "${updatedRecord.label}"`,
-              "กดปุ่ม อ่านสลิปใหม่ เพื่อส่งเข้าคิวตรวจสอบ"
+              "กดปุ่ม ส่งเข้า OCR ตอนนี้ เพื่อตรวจสอบรายการ"
             );
           }
         } else if (!options?.silentIfEmpty) {
           onNotify(
             "info",
             `ไม่พบรูปใหม่ใน "${updatedRecord.label}"`,
-            `ตรวจสอบแล้วทั้งหมด ${updatedRecord.lastKnownCount} รูป`
+            `พบไฟล์รูปทั้งหมด ${updatedRecord.lastKnownCount} รูป (รวมโฟลเดอร์ย่อย)`
           );
         }
       } catch (err) {
@@ -208,8 +215,8 @@ export function FolderWatcherPanel({
         timers.set(folder.id, timerId);
       });
       if (observer) {
-        void observer.observe(folder.handle).catch(() => {
-          // Fallback polling below still keeps watching active
+        void observer.observe(folder.handle, { recursive: true }).catch(() => {
+          // Polling fallback below still keeps watching active
         });
         activeObservers.push(observer);
       }
@@ -259,11 +266,11 @@ export function FolderWatcherPanel({
   async function handleAddFolder() {
     try {
       const handle = await pickSlipFolder();
-      const existingImages = await listImagesInDirectory(handle);
+      const scannedImages = await listImagesInDirectory(handle);
       const nowIso = new Date().toISOString();
       const label = labelInput.trim() || handle.name;
 
-      const seenKeys = existingImages.map((file) => buildFileFingerprint(file));
+      const seenKeys = scannedImages.map((item) => buildFileFingerprint(item));
       const record: WatchedFolderRecord = {
         id: crypto.randomUUID(),
         label,
@@ -273,7 +280,7 @@ export function FolderWatcherPanel({
         autoOcr: true,
         seenKeys,
         lastScanAt: nowIso,
-        lastKnownCount: existingImages.length,
+        lastKnownCount: scannedImages.length,
         createdAt: nowIso,
       };
 
@@ -282,19 +289,41 @@ export function FolderWatcherPanel({
       setPermissions((prev) => ({ ...prev, [record.id]: "granted" }));
       setLabelInput("");
 
-      if (importExistingOnAdd && existingImages.length > 0) {
-        const sorted = [...existingImages].sort((a, b) => a.lastModified - b.lastModified);
+      if (scannedImages.length === 0) {
+        onNotify(
+          "warning",
+          `เพิ่มโฟลเดอร์ "${label}" แล้ว แต่ไม่พบไฟล์รูปข้างใน`,
+          "หากมีสลิปใหม่ถูกบันทึกเข้ามาในโฟลเดอร์นี้ ระบบจะดักจับให้อัตโนมัติ"
+        );
+        return;
+      }
+
+      if (importMode === "all") {
+        const sorted = [...scannedImages]
+          .sort((a, b) => b.lastModified - a.lastModified)
+          .map((item) => item.file);
         onNotify(
           "success",
           `เพิ่มโฟลเดอร์ "${label}" แล้ว`,
-          `พบสลิปเดิม ${sorted.length} รูป กำลังส่งเข้า OCR บนเครื่อง`
+          `พบสลิป ${sorted.length} รูป กำลังส่งเข้า OCR บนเครื่อง`
         );
         onNewSlipsDetected(sorted, label);
+      } else if (importMode === "latest5") {
+        const latest = [...scannedImages]
+          .sort((a, b) => b.lastModified - a.lastModified)
+          .slice(0, 5)
+          .map((item) => item.file);
+        onNotify(
+          "success",
+          `เพิ่มโฟลเดอร์ "${label}" แล้ว (พบทั้งหมด ${scannedImages.length} รูป)`,
+          `กำลังอ่านสลิปล่าสุด ${latest.length} ใบ และเฝ้าดูรูปใหม่ให้อัตโนมัติ`
+        );
+        onNewSlipsDetected(latest, label);
       } else {
         onNotify(
           "success",
           `เริ่มเฝ้าดูโฟลเดอร์ "${label}" แล้ว`,
-          `ตั้งฐานไฟล์เดิม ${existingImages.length} รูป ระบบจะดักจับเฉพาะรูปใหม่ที่เพิ่มเข้ามา`
+          `ตั้งฐานไฟล์เดิม ${scannedImages.length} รูป ระบบจะดักจับเฉพาะรูปใหม่ที่เพิ่มเข้ามา`
         );
       }
     } catch (err) {
@@ -336,7 +365,7 @@ export function FolderWatcherPanel({
     setFolders((prev) => prev.map((item) => (item.id === folder.id ? updated : item)));
   }
 
-  async function handlePullLatest(folder: WatchedFolderRecord) {
+  async function handlePullLatest(folder: WatchedFolderRecord, limit: number) {
     const perm = await queryFolderPermission(folder.handle);
     if (perm !== "granted") {
       const granted = await requestFolderPermission(folder.handle);
@@ -345,13 +374,21 @@ export function FolderWatcherPanel({
     }
 
     try {
-      const latest = await getLatestImagesFromFolder(folder.handle, 1);
-      if (latest.length === 0) {
-        onNotify("info", `ไม่พบไฟล์รูปภาพใน "${folder.label}"`);
+      const { files, totalImages } = await getLatestImagesFromFolder(folder.handle, limit);
+      if (files.length === 0) {
+        onNotify(
+          "warning",
+          `ไม่พบไฟล์รูปภาพใน "${folder.label}"`,
+          "ตรวจสอบว่าโฟลเดอร์นี้มีไฟล์สลิป .jpg / .png อยู่จริง"
+        );
         return;
       }
-      onNotify("info", `ดึงสลิปล่าสุดจาก "${folder.label}"`, latest[0].name);
-      onNewSlipsDetected(latest, folder.label);
+      onNotify(
+        "info",
+        `ดึงสลิปล่าสุด ${files.length} ใบจาก "${folder.label}"`,
+        `พบไฟล์รูปทั้งหมดในโฟลเดอร์ ${totalImages} รูป`
+      );
+      onNewSlipsDetected(files, folder.label);
     } catch (err) {
       onNotify(
         "error",
@@ -386,27 +423,47 @@ export function FolderWatcherPanel({
   function handleFallbackFolderPick(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      onNotify(
+        "warning",
+        "เบราว์เซอร์ไม่ได้ส่งไฟล์ในโฟลเดอร์กลับมา",
+        "บนมือถือ Android/iOS แนะนำใช้ปุ่ม เลือกรูปสลิป ด้านบนแล้วเลือกหลายรูปจากอัลบั้ม Krungthai NEXT แทน"
+      );
+      return;
+    }
 
     const firstRel = (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath || "";
     const rootName = firstRel.split("/")[0] || labelInput.trim() || "folder";
-    const { newFiles, totalImages } = diffFallbackDirectorySelection(files, rootName);
+    const { selectedFiles, totalImages } = diffFallbackDirectorySelection(
+      files,
+      rootName,
+      importMode
+    );
 
-    if (newFiles.length === 0) {
+    if (totalImages === 0) {
+      onNotify(
+        "warning",
+        `ไม่พบไฟล์รูปภาพใน "${rootName}"`,
+        `เบราว์เซอร์ส่งมา ${files.length} ไฟล์แต่ไม่พบไฟล์รูปสลิป (.jpg/.png/.webp)`
+      );
+      return;
+    }
+
+    if (selectedFiles.length === 0) {
       onNotify(
         "info",
         `ไม่พบสลิปใหม่ในโฟลเดอร์ "${rootName}"`,
-        `เคยตรวจสอบแล้วทั้งหมด ${totalImages} รูป`
+        `พบ ${totalImages} รูปที่เคยอ่านไปแล้ว (เปลี่ยนโหมดเป็น อ่านล่าสุด 5 ใบ หากต้องการดึงมาอ่านใหม่)`
       );
       return;
     }
 
     onNotify(
       "success",
-      `พบสลิปใหม่ ${newFiles.length} รูปใน "${rootName}"`,
-      "กำลังส่งเข้า OCR บนเครื่อง"
+      `กำลังอ่านสลิป ${selectedFiles.length} รูปจาก "${rootName}"`,
+      `พบไฟล์รูปในโฟลเดอร์ทั้งหมด ${totalImages} รูป`
     );
-    onNewSlipsDetected(newFiles, rootName);
+    onNewSlipsDetected(selectedFiles, rootName);
   }
 
   const activeWatcherCount = folders.filter(
@@ -471,7 +528,7 @@ export function FolderWatcherPanel({
               type="text"
               value={labelInput}
               onChange={(e) => setLabelInput(e.target.value)}
-              placeholder="ตั้งชื่อโฟลเดอร์ เช่น กรุงไทย (ไม่กรอกจะใช้ชื่อโฟลเดอร์จริง)"
+              placeholder="ตั้งชื่อโฟลเดอร์ เช่น Krungthai NEXT (ไม่กรอกจะใช้ชื่อโฟลเดอร์จริง)"
               aria-label="ชื่อเรียกโฟลเดอร์สลิป"
               className="h-11 flex-1 rounded-sm border border-[#D8D8D2] bg-[#FFFFFF] px-3 text-sm text-[#141413] placeholder:text-[#8A8980] focus:border-[#166534] focus:outline-none"
             />
@@ -479,8 +536,9 @@ export function FolderWatcherPanel({
             {fsApiSupported ? (
               <button
                 type="button"
+                disabled={ocrProcessing}
                 onClick={() => void handleAddFolder()}
-                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-sm bg-[#166534] px-4 text-sm font-semibold text-[#FFFFFF] hover:bg-[#14532D]"
+                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-sm bg-[#166534] px-4 text-sm font-semibold text-[#FFFFFF] hover:bg-[#14532D] disabled:opacity-50"
               >
                 <FolderPlus className="h-4 w-4" aria-hidden="true" />
                 เลือกโฟลเดอร์สลิป
@@ -490,7 +548,6 @@ export function FolderWatcherPanel({
                 <input
                   ref={fallbackInputRef}
                   type="file"
-                  accept="image/*"
                   multiple
                   webkitdirectory=""
                   onChange={handleFallbackFolderPick}
@@ -498,30 +555,44 @@ export function FolderWatcherPanel({
                 />
                 <button
                   type="button"
+                  disabled={ocrProcessing}
                   onClick={() => fallbackInputRef.current?.click()}
-                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-sm bg-[#166534] px-4 text-sm font-semibold text-[#FFFFFF] hover:bg-[#14532D]"
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-sm bg-[#166534] px-4 text-sm font-semibold text-[#FFFFFF] hover:bg-[#14532D] disabled:opacity-50"
                 >
                   <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                  สแกนโฟลเดอร์ (หารูปใหม่)
+                  เลือกโฟลเดอร์สแกน
                 </button>
               </>
             )}
           </div>
 
-          {fsApiSupported ? (
-            <label className="inline-flex items-center gap-2 text-xs text-[#57564F]">
-              <input
-                type="checkbox"
-                checked={importExistingOnAdd}
-                onChange={(e) => setImportExistingOnAdd(e.target.checked)}
-                className="h-4 w-4 accent-[#166534]"
-              />
-              นำเข้ารูปสลิปที่มีอยู่เดิมในโฟลเดอร์ทันที (ค่าเริ่มต้นจะตั้งเป็นฐานและดักจับเฉพาะรูปใหม่)
-            </label>
-          ) : (
+          <div className="space-y-1.5">
+            <span className="block text-xs font-semibold text-[#57564F]">
+              เมื่อเลือกโฟลเดอร์ให้ทำอย่างไร:
+            </span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="โหมดการอ่านเมื่อเลือกโฟลเดอร์">
+              {IMPORT_MODE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setImportMode(option.value)}
+                  aria-pressed={importMode === option.value}
+                  className={`h-10 rounded-sm border px-2.5 text-xs font-medium ${
+                    importMode === option.value
+                      ? "border-[#166534] bg-[#ECFDF3] text-[#14532D]"
+                      : "border-[#D8D8D2] bg-[#FFFFFF] text-[#57564F] hover:bg-[#EFEFEA]"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {!fsApiSupported && (
             <p className="text-xs leading-relaxed text-[#57564F]">
-              เบราว์เซอร์นี้ยังไม่รองรับการเฝ้าดูโฟลเดอร์แบบ Real-time (รองรับบน Chrome/Edge บนเดสก์ท็อป)
-              แต่การกดเลือกโฟลเดอร์เดิมซ้ำจะจดจำไฟล์เก่าไว้และดึงเฉพาะรูปสลิปใหม่ให้อัตโนมัติ
+              หมายเหตุบนมือถือ: Chrome/Safari บนมือถือยังไม่รองรับการเฝ้าดูโฟลเดอร์อัตโนมัติในเบราว์เซอร์
+              หากกด เลือกโฟลเดอร์สแกน แล้วมือถือไม่ส่งไฟล์กลับมา ให้กดปุ่ม <strong>เลือกรูปสลิป</strong> ด้านบนแล้วเลือกหลายรูปจากอัลบั้ม Krungthai NEXT หรือแชร์สลิปตรงจากแอพธนาคารเข้า SlipLedger ได้เลยครับ
             </p>
           )}
         </div>
@@ -533,7 +604,7 @@ export function FolderWatcherPanel({
               <p className="text-xs text-[#57564F]">กำลังโหลดรายการโฟลเดอร์ที่บันทึกไว้...</p>
             ) : folders.length === 0 ? (
               <p className="text-xs text-[#57564F]">
-                ยังไม่มีโฟลเดอร์ที่ตั้งค่าไว้ กดปุ่ม เลือกโฟลเดอร์สลิป เช่น โฟลเดอร์ Krungthai เพื่อเริ่มดักจับรูปใหม่โดยไม่ต้องอัปโหลดเองทีละใบ
+                ยังไม่มีโฟลเดอร์ที่ตั้งค่าไว้ กดปุ่ม เลือกโฟลเดอร์สลิป เช่น โฟลเดอร์ Krungthai NEXT เพื่ออ่านสลิปข้างในและดักจับรูปใหม่โดยอัตโนมัติ
               </p>
             ) : (
               <ul className="divide-y divide-[#D8D8D2] border border-[#D8D8D2]">
@@ -563,7 +634,7 @@ export function FolderWatcherPanel({
                             </span>
                           </div>
                           <p className="mt-1 font-mono text-xs text-[#57564F]">
-                            ไฟล์ที่รู้จัก {folder.lastKnownCount} รูป | สแกนล่าสุด{" "}
+                            พบ {folder.lastKnownCount} รูป (รวมโฟลเดอร์ย่อย) | สแกนล่าสุด{" "}
                             {formatClockTime(folder.lastScanAt)}
                           </p>
                         </div>
@@ -621,18 +692,27 @@ export function FolderWatcherPanel({
                                   className={`h-3.5 w-3.5 ${isScanning ? "animate-spin" : ""}`}
                                   aria-hidden="true"
                                 />
-                                สแกนตอนนี้
+                                สแกนหารูปใหม่
                               </button>
 
                               <button
                                 type="button"
                                 disabled={ocrProcessing}
-                                onClick={() => void handlePullLatest(folder)}
-                                title="ดึงรูปสลิปล่าสุด 1 ใบจากโฟลเดอร์นี้เข้า OCR ทันที"
+                                onClick={() => void handlePullLatest(folder, 1)}
                                 className="inline-flex h-11 items-center gap-1.5 rounded-sm border border-[#D8D8D2] bg-[#FFFFFF] px-3 text-xs font-medium text-[#141413] hover:bg-[#EFEFEA] disabled:opacity-50"
                               >
                                 <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                                 ดึงล่าสุด 1 ใบ
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={ocrProcessing}
+                                onClick={() => void handlePullLatest(folder, 5)}
+                                className="inline-flex h-11 items-center gap-1.5 rounded-sm border border-[#D8D8D2] bg-[#FFFFFF] px-3 text-xs font-medium text-[#141413] hover:bg-[#EFEFEA] disabled:opacity-50"
+                              >
+                                <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                ดึงล่าสุด 5 ใบ
                               </button>
                             </>
                           )}
