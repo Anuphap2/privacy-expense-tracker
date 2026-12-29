@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from "react";
-import { ClipboardPaste, FileImage, ShieldCheck, Upload } from "lucide-react";
+import { CheckCircle2, ClipboardPaste, FileImage, ShieldCheck, Upload } from "lucide-react";
 import { isSupportedSlipImage, normalizeImageFile } from "../lib/folderWatcher";
 
 interface SlipDropzoneProps {
@@ -7,6 +7,8 @@ interface SlipDropzoneProps {
   progressPercent: number;
   progressStage: string;
   batchStatusText: string | null;
+  autoSave: boolean;
+  onToggleAutoSave: () => void;
   onFilesSelected: (files: File[]) => void;
 }
 
@@ -15,6 +17,8 @@ export function SlipDropzone({
   progressPercent,
   progressStage,
   batchStatusText,
+  autoSave,
+  onToggleAutoSave,
   onFilesSelected,
 }: SlipDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -47,10 +51,28 @@ export function SlipDropzone({
           <FileImage className="h-4 w-4 text-[#166534]" aria-hidden="true" />
           <h2 className="text-sm font-semibold text-[#141413]">อ่านสลิปธนาคาร (Fast OCR ในเครื่อง)</h2>
         </div>
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#166534]">
-          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          ไม่ส่งรูปขึ้นเซิร์ฟเวอร์
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={isProcessing}
+            onClick={onToggleAutoSave}
+            aria-pressed={autoSave}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-sm border px-2.5 text-xs font-semibold transition-colors ${
+              autoSave
+                ? "border-[#166534] bg-[#ECFDF3] text-[#14532D]"
+                : "border-[#D8D8D2] bg-[#F7F7F5] text-[#57564F] hover:bg-[#EFEFEA]"
+            }`}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {autoSave ? "บันทึกอัตโนมัติ: เปิด" : "บันทึกอัตโนมัติ: ปิด (ตรวจก่อน)"}
+          </button>
+
+          <span className="hidden items-center gap-1 text-xs font-medium text-[#166534] sm:inline-flex">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            ไม่ส่งรูปขึ้นเซิร์ฟเวอร์
+          </span>
+        </div>
       </div>
 
       <div className="p-4">
@@ -85,11 +107,13 @@ export function SlipDropzone({
           />
 
           <p className="text-sm font-medium text-[#141413]">
-            ลากไฟล์สลิปมาวาง หรือกดเลือกได้หลายรูปพร้อมกัน
+            {autoSave
+              ? "วางหรือเลือกรูปสลิป อ่านเสร็จแล้วบันทึกลง D1 ให้อัตโนมัติทันที"
+              : "ลากไฟล์สลิปมาวาง หรือกดเลือกได้หลายรูปพร้อมกัน"}
           </p>
           <p className="mt-1 inline-flex items-center justify-center gap-1.5 text-xs text-[#57564F]">
             <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
-            รองรับการกด Ctrl+V วางรูปจากคลิปบอร์ดได้ทันที
+            รองรับการกด Ctrl+V วางรูปจากคลิปบอร์ดได้ทันที (สลิปซ้ำข้ามอัตโนมัติ)
           </p>
 
           <div className="mt-4 flex justify-center">
@@ -100,7 +124,7 @@ export function SlipDropzone({
               className="inline-flex h-11 items-center gap-2 rounded-sm bg-[#141413] px-4 text-sm font-semibold text-[#FFFFFF] hover:bg-[#2A2A27] disabled:opacity-50"
             >
               <Upload className="h-4 w-4" aria-hidden="true" />
-              {isProcessing ? "กำลังอ่านสลิป..." : "เลือกรูปสลิป"}
+              {isProcessing ? "กำลังอ่านและบันทึกสลิป..." : "เลือกรูปสลิป"}
             </button>
           </div>
         </div>

@@ -4,6 +4,7 @@ import {
   detectBankName,
   extractAmount,
   extractTransactionDate,
+  inferCategoryFromSlip,
   parseSlipText,
 } from "./slipParser";
 
@@ -86,5 +87,14 @@ describe("Thai bank slip OCR parser", () => {
     const b = await computeSlipHash("  โอนเงินสำเร็จ   จำนวน:   250.00 บาท 30 ธ.ค. 69 14:30  ");
     expect(a).toBeTruthy();
     expect(a).toBe(b);
+  });
+
+  it("handles OCR dot-instead-of-comma amounts and infers sensible categories", () => {
+    expect(extractAmount("Transfer 1.250.50 THB\nFee 0.00")).toBe(1250.5);
+    expect(inferCategoryFromSlip("CP ALL 7-Eleven", null)).toBe("อาหาร");
+    expect(inferCategoryFromSlip("PTT Station", null)).toBe("เดินทาง");
+    expect(inferCategoryFromSlip("ShopeePay Thailand", null)).toBe("ช้อปปิ้ง");
+    expect(inferCategoryFromSlip("AIS Fibre Bill", null)).toBe("บิล");
+    expect(inferCategoryFromSlip("Random transfer", null)).toBe("ทั่วไป");
   });
 });

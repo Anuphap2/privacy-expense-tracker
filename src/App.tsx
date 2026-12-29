@@ -15,6 +15,7 @@ import {
 } from "./lib/format";
 import { consumeSharedSlipsFromCache } from "./lib/shareTarget";
 import { isSupportedSlipImage, normalizeImageFile } from "./lib/folderWatcher";
+import { inferCategoryFromSlip } from "./lib/slipParser";
 import { createSlipOcrSession, prewarmSlipOcr } from "./lib/slipReader";
 import type {
   CreateTransactionInput,
@@ -29,6 +30,18 @@ import { SlipDropzone } from "./components/SlipDropzone";
 import { ToastContainer, type ToastItem, type ToastVariant } from "./components/ToastContainer";
 import { VerificationForm, type QueuedSlipItem } from "./components/VerificationForm";
 import { TransactionTable } from "./components/TransactionTable";
+
+const AUTO_SAVE_STORAGE_KEY = "slipledger-auto-save-v1";
+
+function loadInitialAutoSave(): boolean {
+  try {
+    const raw = window.localStorage.getItem(AUTO_SAVE_STORAGE_KEY);
+    if (raw === "false") return false;
+  } catch {
+    // default true
+  }
+  return true;
+}
 
 const EMPTY_SUMMARY: MonthlySummary = {
   income: 0,
@@ -45,6 +58,7 @@ export function App() {
   const [txError, setTxError] = useState<string | null>(null);
 
   const [slipQueue, setSlipQueue] = useState<QueuedSlipItem[]>([]);
+  const [autoSave, setAutoSave] = useState<boolean>(() => loadInitialAutoSave());
   const [ocrProcessing, setOcrProcessing] = useState(false);
   const [ocrPercent, setOcrPercent] = useState(0);
   const [ocrStage, setOcrStage] = useState("");
@@ -108,6 +122,18 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  const toggleAutoSave = useCallback(() => {
+    setAutoSave((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(AUTO_SAVE_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
   const handleFilesSelected = useCallback(
     async (files: File[]) => {
       const images = files
@@ -124,7 +150,11 @@ export function App() {
       setDuplicateWarning(null);
 
       const session = createSlipOcrSession();
-      let successCount = 0;
+      let queuedCount = 0;
+      let savedCount = 0;
+      let savedAmountSum = 0;
+      let duplicateCount = 0;
+      let latestSavedMonth: string | null = null;
       let totalDurationMs = 0;
 
       try {
@@ -140,6 +170,49 @@ export function App() {
             });
 
             totalDurationMs += parsed.durationMs ?? 0;
+
+            if (autoSave && parsed.amount !== null && parsed.amount > 0) {
+              setOcrStage("กำลังบันทึกลง D1 อัตโนมัติ...");
+              const category = inferCategoryFromSlip(parsed.rawText, parsed.suggestedNote);
+              const autoNote =
+                parsed.suggestedNote ??
+                (parsed.bankName ? `สลิป ${parsed.bankName}` : null);
+
+              try {
+                const created = await createTransaction({
+                  amount: parsed.amount,
+                  type: "expense",
+                  category,
+                  note: autoNote,
+                  slip_hash: parsed.slipHash,
+                  transaction_date: parsed.transactionDate,
+                });
+                URL.revokeObjectURL(previewUrl);
+                savedCount += 1;
+                savedAmountSum += created.amount;
+
+                const txBangkok = new Date(
+                  new Date(created.transaction_date).getTime() + 7 * 60 * 60 * 1000
+                );
+                latestSavedMonth = `${txBangkok.getUTCFullYear()}-${String(
+                  txBangkok.getUTCMonth() + 1
+                ).padStart(2, "0")}`;
+                continue;
+              } catch (saveErr) {
+                if (saveErr instanceof ApiError && saveErr.status === 409) {
+                  URL.revokeObjectURL(previewUrl);
+                  duplicateCount += 1;
+                  continue;
+                }
+                // Fall back to manual verification queue if network/server failed
+                pushToast(
+                  "warning",
+                  `บันทึกอัตโนมัติไม่สำเร็จ: ${file.name}`,
+                  saveErr instanceof Error ? saveErr.message : "ส่งเข้าคิวให้ตรวจสอบแทน"
+                );
+              }
+            }
+
             const item: QueuedSlipItem = {
               queueId: crypto.randomUUID(),
               fileName: file.name || `slip-${i + 1}.png`,
@@ -148,7 +221,7 @@ export function App() {
             };
 
             setSlipQueue((prev) => [...prev, item]);
-            successCount += 1;
+            queuedCount += 1;
           } catch (err) {
             URL.revokeObjectURL(previewUrl);
             pushToast(
@@ -159,12 +232,37 @@ export function App() {
           }
         }
 
-        if (successCount > 0) {
-          const secs = (totalDurationMs / 1000).toFixed(1);
+        if (savedCount > 0) {
+          if (latestSavedMonth && latestSavedMonth !== month) {
+            setMonth(latestSavedMonth);
+          } else {
+            await loadMonthData(month);
+          }
+        }
+
+        const secs = (totalDurationMs / 1000).toFixed(1);
+        if (savedCount > 0) {
+          const extras: string[] = [];
+          if (duplicateCount > 0) extras.push(`ข้ามซ้ำ ${duplicateCount} ใบ`);
+          if (queuedCount > 0) extras.push(`อ่านยอดไม่ได้ รอตรวจเอง ${queuedCount} ใบ`);
+          pushToast(
+            "success",
+            `บันทึกอัตโนมัติแล้ว ${savedCount} ใบ (${formatBaht(savedAmountSum)} | ${secs} วิ)`,
+            extras.length > 0 ? extras.join(" | ") : "กดไอคอนดินสอในตารางเพื่อแก้หมวดหมู่หรือโน้ตได้ทุกเมื่อ"
+          );
+        } else if (duplicateCount > 0 && queuedCount === 0) {
+          pushToast(
+            "warning",
+            `ข้ามสลิปซ้ำทั้งหมด ${duplicateCount} ใบ (${secs} วิ)`,
+            "สลิปเหล่านี้ถูกบันทึกไว้ใน D1 แล้ว"
+          );
+        } else if (queuedCount > 0) {
           pushToast(
             "info",
-            `อ่านสลิปเสร็จแล้ว ${successCount} ใบ (${secs} วินาที)`,
-            "กรุณาตรวจสอบยอดเงินและเลือกหมวดหมู่ก่อนกดบันทึก"
+            autoSave
+              ? `อ่านยอดเงินไม่พบ ${queuedCount} ใบ (${secs} วิ)`
+              : `อ่านสลิปเสร็จแล้ว ${queuedCount} ใบ (${secs} วิ)`,
+            "กรุณาตรวจสอบหรือกรอกยอดเงินด้านล่างแล้วกดบันทึก"
           );
         }
       } finally {
@@ -175,7 +273,7 @@ export function App() {
         setBatchStatusText(null);
       }
     },
-    [pushToast]
+    [autoSave, loadMonthData, month, pushToast]
   );
 
   // Consume shared images from PWA Web Share Target (?shared=true)
@@ -414,6 +512,8 @@ export function App() {
           progressPercent={ocrPercent}
           progressStage={ocrStage}
           batchStatusText={batchStatusText}
+          autoSave={autoSave}
+          onToggleAutoSave={toggleAutoSave}
           onFilesSelected={handleFilesSelected}
         />
 

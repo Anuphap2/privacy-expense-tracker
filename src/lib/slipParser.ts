@@ -70,7 +70,8 @@ export function normalizeOcrText(raw: string): string {
     .replace(/[๐-๙]/g, (digit) => THAI_DIGITS[digit] ?? digit)
     .replace(/\r\n?/g, "\n")
     .replace(/(\d)\s*,\s*(\d{3})/g, "$1,$2")
-    .replace(/(\d)\s*\.\s*(\d{2})\b/g, "$1.$2");
+    .replace(/(\d)\s*\.\s*(\d{2})\b/g, "$1.$2")
+    .replace(/\b(\d{1,3})\.(\d{3}\.\d{2})\b/g, "$1,$2");
 }
 
 function parseNumericAmount(value: string): number | null {
@@ -387,6 +388,39 @@ export async function computeSlipHash(rawText: string): Promise<string | null> {
   return Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
+}
+
+export function inferCategoryFromSlip(rawText: string, note: string | null): string {
+  const combined = `${rawText} ${note ?? ""}`.toLowerCase();
+  if (
+    /(7-?eleven|cp\s*all|grab\s*food|lineman|line\s*man|foodpanda|starbucks|cafe\s*amazon|amazon|kfc|mcdonald|swensen|suki|shabu|coffee|cafe|กาแฟ|ข้าว|อาหาร|ก๋วยเตี๋ยว)/i.test(
+      combined
+    )
+  ) {
+    return "อาหาร";
+  }
+  if (
+    /(bts|mrt|bem|bolt|grab\s*car|ptt|bangchak|shell|esso|caltex|susco|easy\s*pass|m-flow|ทางด่วน|น้ำมัน|เดินทาง|แท็กซี่)/i.test(
+      combined
+    )
+  ) {
+    return "เดินทาง";
+  }
+  if (
+    /(shopee|lazada|tiktok\s*shop|uniqlo|central|lotus|big\s*c|makro|watson|boots|ikea|ช้อป|เสื้อผ้า)/i.test(
+      combined
+    )
+  ) {
+    return "ช้อปปิ้ง";
+  }
+  if (
+    /(ais|true|dtac|3bb|nt\s*broadband|mea|pea|mwa|pwa|การไฟฟ้า|การประปา|ค่าไฟ|ค่าน้ำ|ค่าเน็ต|ค่าโทรศัพท์|ค่าเช่า|ประกัน)/i.test(
+      combined
+    )
+  ) {
+    return "บิล";
+  }
+  return "ทั่วไป";
 }
 
 export async function parseSlipText(
