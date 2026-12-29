@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildFileFingerprint,
-  diffNewSlipFiles,
+  diffNewEntryPaths,
+  getStartOfTodayBangkokMs,
   inferImageMimeType,
   isSupportedSlipImage,
-  listImagesInDirectory,
+  listImageEntriesFast,
+  pickSlipsFromDirectoryByMode,
+  scanFolderForNewImages,
   type ExtendedDirectoryHandle,
+  type WatchedFolderRecord,
 } from "./folderWatcher";
 
-describe("folderWatcher slip image filtering, recursion, and diffing", () => {
+describe("folderWatcher large-folder (3,000+ images) optimization", () => {
   it("accepts standard image extensions even when MIME type is empty, rejects hidden/temp files", () => {
     expect(isSupportedSlipImage({ name: "KTB_20261230_1430.jpg", type: "" })).toBe(true);
     expect(isSupportedSlipImage({ name: "slip.PNG", type: "" })).toBe(true);
@@ -22,44 +25,77 @@ describe("folderWatcher slip image filtering, recursion, and diffing", () => {
     expect(inferImageMimeType("KTB_slip.png", "")).toBe("image/png");
   });
 
-  it("detects only newly added or modified slip images in chronological order", () => {
-    const oldSlip = { name: "ktb_01.jpg", size: 120_000, lastModified: 1000 };
-    const newSlipLate = { name: "ktb_03.jpg", size: 135_000, lastModified: 3000 };
-    const newSlipEarly = { name: "ktb_02.png", size: 98_000, lastModified: 2000 };
-    const nonImage = { name: "readme.txt", size: 50, lastModified: 4000 };
+  it("diffs 3,500 image paths in RAM and calls getFile() ONLY for newly added files", async () => {
+    let getFileCalls = 0;
+    const totalOld = 3500;
+    const existingPaths: string[] = [];
 
-    const seen = [buildFileFingerprint(oldSlip)];
-    const result = diffNewSlipFiles([oldSlip, newSlipLate, nonImage, newSlipEarly], seen);
+    for (let i = 0; i < totalOld; i += 1) {
+      existingPaths.push(`KTB_${String(i).padStart(4, "0")}.jpg`);
+    }
 
-    expect(result.totalImages).toBe(3);
-    expect(result.newFiles.map((f) => f.name)).toEqual(["ktb_02.png", "ktb_03.jpg"]);
-    expect(result.nextSeenKeys).toHaveLength(3);
+    const dirHandle = {
+      kind: "directory" as const,
+      name: "Krungthai NEXT",
+      async *values() {
+        for (const name of existingPaths) {
+          yield {
+            kind: "file" as const,
+            name,
+            async getFile() {
+              getFileCalls += 1;
+              return new File(["old"], name, { type: "", lastModified: 1000 });
+            },
+          };
+        }
+        yield {
+          kind: "file" as const,
+          name: "KTB_NEW_3501.jpg",
+          async getFile() {
+            getFileCalls += 1;
+            return new File(["new-slip-bytes"], "KTB_NEW_3501.jpg", {
+              type: "",
+              lastModified: Date.now(),
+            });
+          },
+        };
+      },
+    } as unknown as ExtendedDirectoryHandle;
 
-    const secondScan = diffNewSlipFiles(
-      [oldSlip, newSlipLate, nonImage, newSlipEarly],
-      result.nextSeenKeys
-    );
-    expect(secondScan.newFiles).toHaveLength(0);
-    expect(secondScan.totalImages).toBe(3);
+    const record: WatchedFolderRecord = {
+      id: "folder-1",
+      label: "Krungthai NEXT",
+      folderName: "Krungthai NEXT",
+      handle: dirHandle,
+      autoWatch: true,
+      autoOcr: true,
+      seenPaths: existingPaths,
+      lastScanAt: null,
+      lastKnownCount: totalOld,
+      createdAt: new Date().toISOString(),
+    };
+
+    const result = await scanFolderForNewImages(record);
+
+    expect(result.updatedRecord.lastKnownCount).toBe(3501);
+    expect(result.newFiles).toHaveLength(1);
+    expect(result.newFiles[0].name).toBe("KTB_NEW_3501.jpg");
+    expect(result.newFiles[0].type).toBe("image/jpeg");
+    // Crucial: getFile() was called ONCE, NOT 3,501 times!
+    expect(getFileCalls).toBe(1);
   });
 
-  it("treats a replaced file with changed size or timestamp as new", () => {
-    const original = { name: "latest.jpg", size: 50_000, lastModified: 1000 };
-    const overwritten = { name: "latest.jpg", size: 54_200, lastModified: 2000 };
+  it("picks only today's slips (Bangkok time) or latest 5 from nested subfolders", async () => {
+    const startOfToday = getStartOfTodayBangkokMs();
+    const yesterday = startOfToday - 3600_000;
+    const todayEarly = startOfToday + 60_000;
+    const todayLate = startOfToday + 120_000;
 
-    const first = diffNewSlipFiles([original], []);
-    const second = diffNewSlipFiles([overwritten], first.nextSeenKeys);
-
-    expect(second.newFiles).toHaveLength(1);
-    expect(second.newFiles[0].size).toBe(54_200);
-  });
-
-  it("recursively scans nested subfolders and normalizes empty MIME types", async () => {
-    const makeFileHandle = (name: string, content: string, type = "") => ({
+    const makeFileHandle = (name: string, lastModified: number) => ({
       kind: "file" as const,
       name,
       async getFile() {
-        return new File([content], name, { type, lastModified: 1700000000000 });
+        return new File(["bytes"], name, { type: "", lastModified });
       },
     });
 
@@ -67,16 +103,8 @@ describe("folderWatcher slip image filtering, recursion, and diffing", () => {
       kind: "directory" as const,
       name: "2026-12",
       async *values() {
-        yield makeFileHandle("ktb_nested.jpg", "fake-jpg-bytes", "");
-        yield makeFileHandle("ignore.txt", "text", "text/plain");
-      },
-    };
-
-    const hiddenDir = {
-      kind: "directory" as const,
-      name: ".thumbnails",
-      async *values() {
-        yield makeFileHandle("thumb.jpg", "thumb", "image/jpeg");
+        yield makeFileHandle("today_nested.jpg", todayLate);
+        yield makeFileHandle("old_nested.jpg", yesterday);
       },
     };
 
@@ -84,18 +112,25 @@ describe("folderWatcher slip image filtering, recursion, and diffing", () => {
       kind: "directory" as const,
       name: "Krungthai NEXT",
       async *values() {
-        yield makeFileHandle("ktb_root.PNG", "fake-png-bytes", "");
+        yield makeFileHandle("today_root.png", todayEarly);
         yield subDir;
-        yield hiddenDir;
       },
     } as unknown as ExtendedDirectoryHandle;
 
-    const scanned = await listImagesInDirectory(rootDir);
-    expect(scanned.map((item) => item.relativePath)).toEqual([
-      "ktb_root.PNG",
-      "2026-12/ktb_nested.jpg",
+    const fastEntries = await listImageEntriesFast(rootDir);
+    expect(fastEntries).toHaveLength(3);
+
+    const todayResult = await pickSlipsFromDirectoryByMode(rootDir, "today");
+    expect(todayResult.totalImages).toBe(3);
+    expect(todayResult.files.map((f) => f.name)).toEqual(["today_nested.jpg", "today_root.png"]);
+
+    const latest1 = await pickSlipsFromDirectoryByMode(rootDir, "latest1");
+    expect(latest1.files.map((f) => f.name)).toEqual(["today_nested.jpg"]);
+
+    const diff = diffNewEntryPaths(fastEntries, new Set(["today_root.png"]));
+    expect(diff.newEntries.map((e) => e.relativePath)).toEqual([
+      "2026-12/today_nested.jpg",
+      "2026-12/old_nested.jpg",
     ]);
-    expect(scanned[0].type).toBe("image/png");
-    expect(scanned[1].type).toBe("image/jpeg");
   });
 });

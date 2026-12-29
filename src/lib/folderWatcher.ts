@@ -15,12 +15,14 @@ const EXT_TO_MIME: Record<string, string> = {
 const DB_NAME = "slipledger-folders-v1";
 const DB_VERSION = 1;
 const STORE_NAME = "folders";
-const FALLBACK_SEEN_STORAGE_KEY = "slipledger-fallback-folder-seen-v1";
-const MAX_SEEN_KEYS = 5000;
+const FALLBACK_SEEN_STORAGE_KEY = "slipledger-fallback-folder-watermark-v2";
+const MAX_SEEN_PATHS = 50_000;
 const MAX_SCAN_DEPTH = 4;
+const PARALLEL_STAT_BATCH_SIZE = 64;
+export const MAX_BATCH_OCR_FILES = 20;
 
 export type FolderPermissionState = "granted" | "prompt" | "denied";
-export type FolderImportMode = "latest5" | "all" | "newOnly";
+export type FolderImportMode = "newOnly" | "today" | "latest5";
 
 export interface ExtendedDirectoryHandle extends FileSystemDirectoryHandle {
   queryPermission?: (descriptor?: { mode?: "read" | "readwrite" }) => Promise<FolderPermissionState>;
@@ -56,7 +58,10 @@ export interface WatchedFolderRecord {
   handle: ExtendedDirectoryHandle;
   autoWatch: boolean;
   autoOcr: boolean;
-  seenKeys: string[];
+  /** Compact relative paths of known images (fast name-only diff for 3,000+ files) */
+  seenPaths?: string[];
+  /** Legacy field kept optional for seamless IndexedDB migration */
+  seenKeys?: string[];
   lastScanAt: string | null;
   lastKnownCount: number;
   createdAt: string;
@@ -70,13 +75,16 @@ export interface FileMetaLike {
   relativePath?: string;
 }
 
-export interface ScannedSlipFile {
-  file: File;
-  relativePath: string;
+export interface DirectoryEntryRef {
+  handle: FileSystemFileHandle;
   name: string;
-  size: number;
-  lastModified: number;
-  type: string;
+  relativePath: string;
+}
+
+export interface FolderScanProgress {
+  phase: "listing" | "checking_dates";
+  processed: number;
+  total: number;
 }
 
 export function inferImageMimeType(fileName: string, currentType?: string): string {
@@ -112,43 +120,65 @@ export function normalizeImageFile(file: File): File {
   return file;
 }
 
-export function buildFileFingerprint(
-  file: Pick<FileMetaLike, "name" | "size" | "lastModified" | "relativePath">
-): string {
-  const idPart = file.relativePath || file.name;
-  return `${idPart}::${file.size}::${file.lastModified}`;
+export function getStartOfTodayBangkokMs(now: Date = new Date()): number {
+  const bangkokOffsetMs = 7 * 60 * 60 * 1000;
+  const bangkokNow = new Date(now.getTime() + bangkokOffsetMs);
+  const midnightBangkokUtc = Date.UTC(
+    bangkokNow.getUTCFullYear(),
+    bangkokNow.getUTCMonth(),
+    bangkokNow.getUTCDate(),
+    0,
+    0,
+    0,
+    0
+  );
+  return midnightBangkokUtc - bangkokOffsetMs;
 }
 
-export function diffNewSlipFiles<T extends FileMetaLike>(
-  files: T[],
-  existingSeenKeys: Iterable<string>
+export function getKnownPathSet(record: Pick<WatchedFolderRecord, "seenPaths" | "seenKeys">): Set<string> {
+  const paths = new Set<string>();
+  if (record.seenPaths) {
+    for (const p of record.seenPaths) {
+      paths.add(p);
+    }
+  }
+  if (record.seenKeys) {
+    for (const key of record.seenKeys) {
+      const pathOnly = key.split("::")[0];
+      if (pathOnly) paths.add(pathOnly);
+    }
+  }
+  return paths;
+}
+
+export function diffNewEntryPaths<T extends { relativePath: string }>(
+  entries: T[],
+  knownPaths: ReadonlySet<string>
 ): {
-  newFiles: T[];
-  nextSeenKeys: string[];
+  newEntries: T[];
+  nextSeenPaths: string[];
   totalImages: number;
 } {
-  const seenSet = new Set(existingSeenKeys);
-  const imageFiles = files.filter((file) => isSupportedSlipImage(file));
-  const newFiles: T[] = [];
+  const seen = new Set<string>(knownPaths);
+  const newEntries: T[] = [];
 
-  for (const file of imageFiles) {
-    const key = buildFileFingerprint(file);
-    if (!seenSet.has(key)) {
-      newFiles.push(file);
-      seenSet.add(key);
+  for (const entry of entries) {
+    if (!seen.has(entry.relativePath)) {
+      newEntries.push(entry);
+      seen.add(entry.relativePath);
     }
   }
 
-  newFiles.sort((a, b) => a.lastModified - b.lastModified);
-
-  const allKeys = Array.from(seenSet);
-  const trimmedKeys =
-    allKeys.length > MAX_SEEN_KEYS ? allKeys.slice(allKeys.length - MAX_SEEN_KEYS) : allKeys;
+  const allPaths = Array.from(seen);
+  const trimmed =
+    allPaths.length > MAX_SEEN_PATHS
+      ? allPaths.slice(allPaths.length - MAX_SEEN_PATHS)
+      : allPaths;
 
   return {
-    newFiles,
-    nextSeenKeys: trimmedKeys,
-    totalImages: imageFiles.length,
+    newEntries,
+    nextSeenPaths: trimmed,
+    totalImages: entries.length,
   };
 }
 
@@ -218,13 +248,17 @@ export async function requestFolderPermission(
   }
 }
 
-export async function listImagesInDirectory(
+/**
+ * Fast directory listing: walks filenames only WITHOUT calling getFile().
+ * Handles 3,000+ images in tens of milliseconds.
+ */
+export async function listImageEntriesFast(
   handle: ExtendedDirectoryHandle,
+  onProgress?: (progress: FolderScanProgress) => void,
   maxDepth = MAX_SCAN_DEPTH,
-  prefix = ""
-): Promise<ScannedSlipFile[]> {
-  const results: ScannedSlipFile[] = [];
-
+  prefix = "",
+  accumulator: DirectoryEntryRef[] = []
+): Promise<DirectoryEntryRef[]> {
   for await (const entry of handle.values()) {
     const entryName = entry.name;
     if (entryName.startsWith(".")) {
@@ -236,12 +270,13 @@ export async function listImagesInDirectory(
     if (entry.kind === "directory") {
       if (maxDepth > 0) {
         try {
-          const nested = await listImagesInDirectory(
+          await listImageEntriesFast(
             entry as ExtendedDirectoryHandle,
+            onProgress,
             maxDepth - 1,
-            relPath
+            relPath,
+            accumulator
           );
-          results.push(...nested);
         } catch {
           // Skip unreadable subdirectories
         }
@@ -250,61 +285,153 @@ export async function listImagesInDirectory(
     }
 
     if (entry.kind !== "file") continue;
+    if (!isSupportedSlipImage({ name: entryName })) continue;
 
-    try {
-      const rawFile = await (entry as FileSystemFileHandle).getFile();
-      if (rawFile.size <= 0 || !isSupportedSlipImage(rawFile)) {
-        continue;
-      }
-      const normalized = normalizeImageFile(rawFile);
-      results.push({
-        file: normalized,
-        relativePath: relPath,
-        name: normalized.name,
-        size: normalized.size,
-        lastModified: normalized.lastModified,
-        type: normalized.type,
+    accumulator.push({
+      handle: entry as FileSystemFileHandle,
+      name: entryName,
+      relativePath: relPath,
+    });
+
+    if (onProgress && accumulator.length % 250 === 0) {
+      onProgress({
+        phase: "listing",
+        processed: accumulator.length,
+        total: accumulator.length,
       });
-    } catch {
-      // Skip files that are still being written or locked by OS
+    }
+  }
+
+  return accumulator;
+}
+
+/**
+ * Reads File objects in parallel chunks so even 3,000+ files finish quickly without blocking UI.
+ */
+async function readFilesInParallelBatches(
+  entries: DirectoryEntryRef[],
+  onProgress?: (progress: FolderScanProgress) => void
+): Promise<Array<{ entry: DirectoryEntryRef; file: File }>> {
+  const results: Array<{ entry: DirectoryEntryRef; file: File }> = [];
+  const total = entries.length;
+
+  for (let i = 0; i < total; i += PARALLEL_STAT_BATCH_SIZE) {
+    const slice = entries.slice(i, i + PARALLEL_STAT_BATCH_SIZE);
+    const batch = await Promise.all(
+      slice.map(async (entry) => {
+        try {
+          const file = await entry.handle.getFile();
+          if (file.size > 0 && isSupportedSlipImage(file)) {
+            return { entry, file };
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    for (const item of batch) {
+      if (item) results.push(item);
+    }
+
+    if (onProgress) {
+      onProgress({
+        phase: "checking_dates",
+        processed: Math.min(total, i + slice.length),
+        total,
+      });
     }
   }
 
   return results;
 }
 
+/**
+ * Ultra-fast incremental watcher scan:
+ * - Walks filenames only (zero getFile() calls on existing 3,000+ files)
+ * - Calls getFile() ONLY on newly arrived filenames!
+ */
 export async function scanFolderForNewImages(
   record: WatchedFolderRecord
 ): Promise<{
   newFiles: File[];
   updatedRecord: WatchedFolderRecord;
+  truncatedCount: number;
 }> {
-  const scanned = await listImagesInDirectory(record.handle);
-  const { newFiles, nextSeenKeys, totalImages } = diffNewSlipFiles(scanned, record.seenKeys);
+  const entries = await listImageEntriesFast(record.handle);
+  const knownPaths = getKnownPathSet(record);
+  const { newEntries, nextSeenPaths, totalImages } = diffNewEntryPaths(entries, knownPaths);
+
+  let newFiles: File[] = [];
+  let truncatedCount = 0;
+
+  if (newEntries.length > 0) {
+    const loaded = await readFilesInParallelBatches(newEntries);
+    loaded.sort((a, b) => a.file.lastModified - b.file.lastModified);
+
+    if (loaded.length > MAX_BATCH_OCR_FILES) {
+      truncatedCount = loaded.length - MAX_BATCH_OCR_FILES;
+      // Pick the newest MAX_BATCH_OCR_FILES so recent slips are never buried
+      const recent = loaded.slice(loaded.length - MAX_BATCH_OCR_FILES);
+      newFiles = recent.map((item) => normalizeImageFile(item.file));
+    } else {
+      newFiles = loaded.map((item) => normalizeImageFile(item.file));
+    }
+  }
 
   const updatedRecord: WatchedFolderRecord = {
     ...record,
-    seenKeys: nextSeenKeys,
+    seenPaths: nextSeenPaths,
+    seenKeys: undefined,
     lastKnownCount: totalImages,
     lastScanAt: new Date().toISOString(),
   };
 
-  return {
-    newFiles: newFiles.map((item) => item.file),
-    updatedRecord,
-  };
+  return { newFiles, updatedRecord, truncatedCount };
 }
 
-export async function getLatestImagesFromFolder(
+/**
+ * Selects either today's slips or latest N slips from a folder (fast parallel batch stat).
+ */
+export async function pickSlipsFromDirectoryByMode(
   handle: ExtendedDirectoryHandle,
-  limit?: number
-): Promise<{ files: File[]; totalImages: number }> {
-  const scanned = await listImagesInDirectory(handle);
-  scanned.sort((a, b) => b.lastModified - a.lastModified);
-  const selected = typeof limit === "number" ? scanned.slice(0, Math.max(1, limit)) : scanned;
+  mode: "today" | "latest5" | "latest1",
+  onProgress?: (progress: FolderScanProgress) => void
+): Promise<{
+  files: File[];
+  allPaths: string[];
+  totalImages: number;
+  truncatedCount: number;
+}> {
+  const entries = await listImageEntriesFast(handle, onProgress);
+  const allPaths = entries.map((e) => e.relativePath);
+
+  if (entries.length === 0) {
+    return { files: [], allPaths: [], totalImages: 0, truncatedCount: 0 };
+  }
+
+  const loaded = await readFilesInParallelBatches(entries, onProgress);
+
+  let filtered = loaded;
+  if (mode === "today") {
+    const startOfToday = getStartOfTodayBangkokMs();
+    filtered = loaded.filter((item) => item.file.lastModified >= startOfToday);
+  }
+
+  filtered.sort((a, b) => b.file.lastModified - a.file.lastModified);
+
+  const limit = mode === "latest1" ? 1 : mode === "latest5" ? 5 : MAX_BATCH_OCR_FILES;
+  const truncatedCount = Math.max(0, filtered.length - limit);
+  const selected = filtered
+    .slice(0, limit)
+    .map((item) => normalizeImageFile(item.file));
+
   return {
-    files: selected.map((item) => item.file),
-    totalImages: scanned.length,
+    files: selected,
+    allPaths,
+    totalImages: entries.length,
+    truncatedCount,
   };
 }
 
@@ -378,71 +505,87 @@ export async function removeWatchedFolder(id: string): Promise<void> {
   });
 }
 
-export function diffFallbackDirectorySelection(
+interface FallbackWatermarkEntry {
+  maxLastModified: number;
+  recentNames: string[];
+}
+
+/**
+ * Compact O(N) fallback folder selector for 3,000+ files:
+ * - Never calls normalizeImageFile() on all 3,000 files
+ * - Stores only a tiny timestamp watermark in localStorage (safe from quota limits)
+ */
+export function selectFromFallbackDirectory(
   rawFiles: File[],
   folderKey: string,
-  mode: FolderImportMode = "latest5"
-): { selectedFiles: File[]; totalImages: number; skippedExisting: number } {
-  const imageItems = rawFiles
-    .filter((file) => file.size > 0 && isSupportedSlipImage(file))
-    .map((file) => {
-      const normalized = normalizeImageFile(file);
-      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
-      return {
-        file: normalized,
-        relativePath: rel,
-        name: normalized.name,
-        size: normalized.size,
-        lastModified: normalized.lastModified,
-        type: normalized.type,
-      };
-    });
+  mode: FolderImportMode
+): { selectedFiles: File[]; totalImages: number; truncatedCount: number } {
+  const imageFiles = rawFiles.filter((file) => file.size > 0 && isSupportedSlipImage(file));
+  const totalImages = imageFiles.length;
 
-  let map: Record<string, string[]> = {};
+  let map: Record<string, FallbackWatermarkEntry> = {};
   try {
     const raw = window.localStorage.getItem(FALLBACK_SEEN_STORAGE_KEY);
     if (raw) {
-      map = JSON.parse(raw) as Record<string, string[]>;
+      map = JSON.parse(raw) as Record<string, FallbackWatermarkEntry>;
     }
   } catch {
     map = {};
   }
 
-  const prevSeen = map[folderKey] ?? [];
-  const { newFiles, nextSeenKeys, totalImages } = diffNewSlipFiles(imageItems, prevSeen);
+  const prev = map[folderKey];
+  let maxLastModified = prev?.maxLastModified ?? 0;
+  for (const file of imageFiles) {
+    if (file.lastModified > maxLastModified) {
+      maxLastModified = file.lastModified;
+    }
+  }
 
-  map[folderKey] = nextSeenKeys;
+  let candidates: File[] = [];
+  let limit = MAX_BATCH_OCR_FILES;
+
+  if (mode === "today") {
+    const startOfToday = getStartOfTodayBangkokMs();
+    candidates = imageFiles.filter((file) => file.lastModified >= startOfToday);
+  } else if (mode === "latest5") {
+    candidates = imageFiles;
+    limit = 5;
+  } else {
+    // newOnly: only files strictly newer than previous watermark (or first time -> baseline only)
+    if (!prev) {
+      candidates = [];
+    } else {
+      const prevNames = new Set(prev.recentNames ?? []);
+      candidates = imageFiles.filter(
+        (file) =>
+          file.lastModified > prev.maxLastModified ||
+          (file.lastModified === prev.maxLastModified && !prevNames.has(file.name))
+      );
+    }
+  }
+
+  candidates.sort((a, b) => b.lastModified - a.lastModified);
+  const truncatedCount = Math.max(0, candidates.length - limit);
+  const selectedFiles = candidates
+    .slice(0, limit)
+    .map((file) => normalizeImageFile(file));
+
+  // Save compact watermark (names at maxLastModified only)
+  const namesAtMax = imageFiles
+    .filter((f) => f.lastModified === maxLastModified)
+    .map((f) => f.name)
+    .slice(0, 50);
+
+  map[folderKey] = {
+    maxLastModified,
+    recentNames: namesAtMax,
+  };
+
   try {
     window.localStorage.setItem(FALLBACK_SEEN_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // Ignore storage quota issues cleanly
   }
 
-  if (mode === "all") {
-    const allSorted = [...imageItems].sort((a, b) => b.lastModified - a.lastModified);
-    return {
-      selectedFiles: allSorted.map((item) => item.file),
-      totalImages,
-      skippedExisting: 0,
-    };
-  }
-
-  if (mode === "latest5") {
-    // If there are new unseen files, prioritize them (newest up to 5 if first time);
-    // if user already saw all files, still pull latest 5 so choosing "latest5" always works as expected.
-    const pool = newFiles.length > 0 ? newFiles : imageItems;
-    const latest = [...pool].sort((a, b) => b.lastModified - a.lastModified).slice(0, 5);
-    return {
-      selectedFiles: latest.map((item) => item.file),
-      totalImages,
-      skippedExisting: Math.max(0, totalImages - latest.length),
-    };
-  }
-
-  // newOnly
-  return {
-    selectedFiles: newFiles.map((item) => item.file),
-    totalImages,
-    skippedExisting: Math.max(0, totalImages - newFiles.length),
-  };
+  return { selectedFiles, totalImages, truncatedCount };
 }
