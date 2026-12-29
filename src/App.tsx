@@ -77,6 +77,7 @@ export function App() {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastTimerRef = useRef<number | null>(null);
   const slipQueueRef = useRef<QueuedSlipItem[]>([]);
   slipQueueRef.current = slipQueue;
   const ocrCancelRef = useRef(false);
@@ -88,18 +89,30 @@ export function App() {
 
   const pushToast = useCallback((variant: ToastVariant, title: string, description?: string) => {
     const id = crypto.randomUUID();
-    setToasts((prev) => [...prev.slice(-2), { id, variant, title, description }]);
-    window.setTimeout(() => {
+    setToasts([{ id, variant, title, description }]);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    const durationMs = variant === "error" || variant === "warning" ? 3800 : 2400;
+    toastTimerRef.current = window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 4500);
+      toastTimerRef.current = null;
+    }, durationMs);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   useEffect(() => {
     return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
       for (const item of slipQueueRef.current) {
         URL.revokeObjectURL(item.previewUrl);
       }
@@ -586,7 +599,11 @@ export function App() {
         onConfirm={handleConfirmDelete}
       />
 
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      <ToastContainer
+        toasts={toasts}
+        avoidBottom={Boolean(quickEntryOpen || foldersOpen || editingTx || deletingTx)}
+        onDismiss={dismissToast}
+      />
     </div>
   );
 }

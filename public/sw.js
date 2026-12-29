@@ -1,4 +1,4 @@
-const SHELL_CACHE = "slipledger-shell-v9";
+const SHELL_CACHE = "slipledger-shell-v10";
 const SHARE_CACHE = "slip-share-target-v1";
 const SHARE_INDEX_URL = "/__shared_slips_index__.json";
 
