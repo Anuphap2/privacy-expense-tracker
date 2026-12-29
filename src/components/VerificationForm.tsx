@@ -112,6 +112,9 @@ export function VerificationForm({
             <p className="mt-0.5 text-xs text-[#57564F]">
               ไฟล์: {activeSlip.fileName}
               {activeSlip.parsed.bankName ? ` (${activeSlip.parsed.bankName})` : ""}
+              {typeof activeSlip.parsed.durationMs === "number"
+                ? ` | ${(activeSlip.parsed.durationMs / 1000).toFixed(1)} วิ`
+                : ""}
               {!activeSlip.parsed.dateDetected ? " | ไม่พบวันที่ในสลิป ใช้เวลาปัจจุบันแทน" : ""}
             </p>
           )}

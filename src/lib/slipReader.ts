@@ -1,5 +1,5 @@
-import { createWorker, type LoggerMessage, type Worker } from "tesseract.js";
-import type { ParsedSlipData } from "../types";
+import { createWorker, OEM, PSM, type LoggerMessage, type Worker } from "tesseract.js";
+import type { OcrSpeedMode, ParsedSlipData } from "../types";
 import { parseSlipText } from "./slipParser";
 
 export interface SlipOcrProgress {
@@ -7,7 +7,10 @@ export interface SlipOcrProgress {
   stage: string;
 }
 
-const MAX_IMAGE_WIDTH = 1000;
+const FAST_LANG_PATH = "https://tessdata.projectnaptha.com/4.0.0_fast";
+const MAX_IMAGE_WIDTH = 700;
+const MAX_IMAGE_HEIGHT = 1500;
+const IDLE_TERMINATE_MS = 3 * 60 * 1000; // Free WASM RAM after 3 minutes idle
 
 function mapLoggerToProgress(msg: LoggerMessage): SlipOcrProgress {
   const p = typeof msg.progress === "number" ? Math.max(0, Math.min(1, msg.progress)) : 0;
@@ -17,7 +20,7 @@ function mapLoggerToProgress(msg: LoggerMessage): SlipOcrProgress {
     case "initializing tesseract":
       return { percent: Math.round(20 + p * 10), stage: "กำลังเตรียมเอนจิน OCR..." };
     case "loading language traineddata":
-      return { percent: Math.round(30 + p * 20), stage: "กำลังโหลดชุดภาษาไทย-อังกฤษ..." };
+      return { percent: Math.round(30 + p * 20), stage: "กำลังโหลดโมเดล Fast OCR..." };
     case "initializing api":
       return { percent: Math.round(50 + p * 10), stage: "กำลังตั้งค่าตัวอ่านข้อความ..." };
     case "recognizing text":
@@ -62,7 +65,12 @@ function computeOtsuThreshold(histogram: Uint32Array, totalPixels: number): numb
 
 async function decodeImageToDrawable(
   file: Blob
-): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void; cleanup: () => void }> {
+): Promise<{
+  width: number;
+  height: number;
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+  cleanup: () => void;
+}> {
   if (typeof createImageBitmap === "function") {
     const bitmap = await createImageBitmap(file);
     return {
@@ -93,12 +101,27 @@ async function decodeImageToDrawable(
   }
 }
 
-export async function preprocessSlipImage(file: Blob): Promise<string> {
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob);
+      } else {
+        reject(new Error("ไม่สามารถสร้างภาพสำหรับ OCR ได้"));
+      }
+    }, "image/png");
+  });
+}
+
+export async function preprocessSlipImage(file: Blob): Promise<Blob> {
   const drawable = await decodeImageToDrawable(file);
   const canvas = document.createElement("canvas");
 
   try {
-    const scale = drawable.width > MAX_IMAGE_WIDTH ? MAX_IMAGE_WIDTH / drawable.width : 1;
+    const widthScale = drawable.width > MAX_IMAGE_WIDTH ? MAX_IMAGE_WIDTH / drawable.width : 1;
+    const heightScale = drawable.height > MAX_IMAGE_HEIGHT ? MAX_IMAGE_HEIGHT / drawable.height : 1;
+    const scale = Math.min(widthScale, heightScale);
+
     const targetWidth = Math.max(1, Math.round(drawable.width * scale));
     const targetHeight = Math.max(1, Math.round(drawable.height * scale));
 
@@ -121,7 +144,7 @@ export async function preprocessSlipImage(file: Blob): Promise<string> {
 
     let luminanceSum = 0;
     for (let i = 0, p = 0; i < pixels.length; i += 4, p += 1) {
-      const gray = Math.round(0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]);
+      const gray = (77 * pixels[i] + 150 * pixels[i + 1] + 29 * pixels[i + 2]) >> 8;
       grays[p] = gray;
       luminanceSum += gray;
     }
@@ -136,13 +159,12 @@ export async function preprocessSlipImage(file: Blob): Promise<string> {
       histogram[value] += 1;
     }
 
-    // Remove faint bank watermarks via Otsu threshold with slight high-key bias
+    // Strip soft bank slip watermarks via Otsu threshold
     const threshold = Math.max(105, computeOtsuThreshold(histogram, totalPixels) - 8);
 
     for (let i = 0, p = 0; i < pixels.length; i += 4, p += 1) {
       const value = grays[p];
-      // Soft-binarize: push background/watermarks to crisp white, deepen text strokes
-      const output = value >= threshold ? 255 : Math.max(0, Math.round(value * 0.45));
+      const output = value >= threshold ? 255 : (value * 115) >> 8;
       pixels[i] = output;
       pixels[i + 1] = output;
       pixels[i + 2] = output;
@@ -150,7 +172,7 @@ export async function preprocessSlipImage(file: Blob): Promise<string> {
     }
 
     ctx.putImageData(imageData, 0, 0);
-    return canvas.toDataURL("image/png");
+    return await canvasToPngBlob(canvas);
   } finally {
     drawable.cleanup();
     canvas.width = 0;
@@ -158,70 +180,165 @@ export async function preprocessSlipImage(file: Blob): Promise<string> {
   }
 }
 
-export interface SlipOcrSession {
-  readSlip: (file: Blob, onProgress?: (progress: SlipOcrProgress) => void) => Promise<ParsedSlipData>;
-  terminate: () => Promise<void>;
+// Warm singleton worker manager: avoids 3-6s cold-start on every slip while freeing RAM when idle
+let warmWorker: Worker | null = null;
+let warmWorkerLang: OcrSpeedMode | null = null;
+let warmWorkerPromise: Promise<Worker> | null = null;
+let activeProgressCallback: ((progress: SlipOcrProgress) => void) | undefined;
+let idleTimerId: number | null = null;
+let pagehideHooked = false;
+
+function scheduleIdleCleanup() {
+  if (typeof window === "undefined") return;
+  if (idleTimerId !== null) {
+    window.clearTimeout(idleTimerId);
+  }
+  idleTimerId = window.setTimeout(() => {
+    void terminateWarmOcrWorker();
+  }, IDLE_TERMINATE_MS);
 }
 
-export function createSlipOcrSession(): SlipOcrSession {
-  let worker: Worker | null = null;
-  let activeProgressCallback: ((progress: SlipOcrProgress) => void) | undefined;
+export async function terminateWarmOcrWorker(): Promise<void> {
+  if (idleTimerId !== null && typeof window !== "undefined") {
+    window.clearTimeout(idleTimerId);
+    idleTimerId = null;
+  }
+  const pending = warmWorkerPromise;
+  warmWorkerPromise = null;
+  const current = warmWorker;
+  warmWorker = null;
+  warmWorkerLang = null;
 
-  async function ensureWorker(): Promise<Worker> {
-    if (worker) {
-      return worker;
+  if (current) {
+    await current.terminate().catch(() => {});
+  } else if (pending) {
+    const resolved = await pending.catch(() => null);
+    if (resolved) {
+      await resolved.terminate().catch(() => {});
     }
-    worker = await createWorker("tha+eng", undefined, {
+  }
+}
+
+function ensurePagehideCleanup() {
+  if (pagehideHooked || typeof window === "undefined") return;
+  pagehideHooked = true;
+  window.addEventListener("pagehide", () => {
+    void terminateWarmOcrWorker();
+  });
+}
+
+async function getWarmWorker(mode: OcrSpeedMode): Promise<Worker> {
+  ensurePagehideCleanup();
+
+  if (idleTimerId !== null && typeof window !== "undefined") {
+    window.clearTimeout(idleTimerId);
+    idleTimerId = null;
+  }
+
+  if (warmWorker && warmWorkerLang === mode) {
+    return warmWorker;
+  }
+
+  if (warmWorkerPromise && warmWorkerLang === mode) {
+    return warmWorkerPromise;
+  }
+
+  // Switching language mode: cleanly terminate previous worker first
+  if (warmWorker || warmWorkerPromise) {
+    await terminateWarmOcrWorker();
+  }
+
+  warmWorkerLang = mode;
+  warmWorkerPromise = (async () => {
+    const worker = await createWorker(mode, OEM.LSTM_ONLY, {
+      langPath: FAST_LANG_PATH,
       logger: (msg) => {
         if (activeProgressCallback) {
           activeProgressCallback(mapLoggerToProgress(msg));
         }
       },
     });
+    await worker.setParameters({
+      tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
+      user_defined_dpi: "150",
+    });
+    warmWorker = worker;
+    warmWorkerPromise = null;
     return worker;
-  }
+  })();
 
+  try {
+    return await warmWorkerPromise;
+  } catch (err) {
+    warmWorkerPromise = null;
+    warmWorkerLang = null;
+    throw err;
+  }
+}
+
+export function prewarmSlipOcr(mode: OcrSpeedMode = "tha+eng"): void {
+  if (typeof window === "undefined") return;
+  void getWarmWorker(mode)
+    .then(() => {
+      scheduleIdleCleanup();
+    })
+    .catch(() => {
+      // Ignore silent prewarm failures; real OCR call will surface any error
+    });
+}
+
+export interface SlipOcrSession {
+  readSlip: (file: Blob, onProgress?: (progress: SlipOcrProgress) => void) => Promise<ParsedSlipData>;
+  terminate: () => Promise<void>;
+}
+
+export function createSlipOcrSession(mode: OcrSpeedMode = "tha+eng"): SlipOcrSession {
   return {
     async readSlip(file, onProgress) {
+      const startedAt = performance.now();
       activeProgressCallback = onProgress;
       try {
-        onProgress?.({ percent: 4, stage: "กำลังปรับภาพและตัดลายน้ำในเครื่อง..." });
-        const processedDataUrl = await preprocessSlipImage(file);
+        onProgress?.({ percent: 6, stage: "กำลังปรับภาพและตัดลายน้ำในเครื่อง..." });
+        const processedBlob = await preprocessSlipImage(file);
 
-        const activeWorker = await ensureWorker();
-        const result = await activeWorker.recognize(processedDataUrl);
+        const worker = await getWarmWorker(mode);
+        onProgress?.({ percent: 55, stage: "กำลังอ่านข้อความจากสลิป..." });
+        const result = await worker.recognize(
+          processedBlob,
+          {},
+          { text: true, blocks: false, hocr: false, tsv: false }
+        );
         const rawText = result.data.text ?? "";
 
         onProgress?.({ percent: 98, stage: "กำลังดึงยอดเงินและวันที่..." });
         const parsed = await parseSlipText(rawText);
+        const durationMs = Math.round(performance.now() - startedAt);
 
-        onProgress?.({ percent: 100, stage: "อ่านสลิปเรียบร้อย" });
+        onProgress?.({ percent: 100, stage: `อ่านเสร็จใน ${(durationMs / 1000).toFixed(1)} วินาที` });
+        scheduleIdleCleanup();
+
         return {
           ...parsed,
           rawText,
+          durationMs,
+          ocrMode: mode,
         };
       } finally {
         activeProgressCallback = undefined;
       }
     },
     async terminate() {
-      if (worker) {
-        const toTerminate = worker;
-        worker = null;
-        await toTerminate.terminate();
-      }
+      // Keep worker warm for subsequent slips; idle timer reclaims RAM after 3 minutes
+      scheduleIdleCleanup();
     },
   };
 }
 
 export async function readSlipLocally(
   file: Blob,
-  onProgress?: (progress: SlipOcrProgress) => void
+  onProgress?: (progress: SlipOcrProgress) => void,
+  mode: OcrSpeedMode = "tha+eng"
 ): Promise<ParsedSlipData> {
-  const session = createSlipOcrSession();
-  try {
-    return await session.readSlip(file, onProgress);
-  } finally {
-    await session.terminate();
-  }
+  const session = createSlipOcrSession(mode);
+  return session.readSlip(file, onProgress);
 }

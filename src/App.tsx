@@ -15,10 +15,11 @@ import {
 } from "./lib/format";
 import { consumeSharedSlipsFromCache } from "./lib/shareTarget";
 import { isSupportedSlipImage, normalizeImageFile } from "./lib/folderWatcher";
-import { createSlipOcrSession } from "./lib/slipReader";
+import { createSlipOcrSession, prewarmSlipOcr } from "./lib/slipReader";
 import type {
   CreateTransactionInput,
   MonthlySummary,
+  OcrSpeedMode,
   Transaction,
   UpdateTransactionInput,
 } from "./types";
@@ -45,6 +46,7 @@ export function App() {
   const [txError, setTxError] = useState<string | null>(null);
 
   const [slipQueue, setSlipQueue] = useState<QueuedSlipItem[]>([]);
+  const [ocrMode, setOcrMode] = useState<OcrSpeedMode>("tha+eng");
   const [ocrProcessing, setOcrProcessing] = useState(false);
   const [ocrPercent, setOcrPercent] = useState(0);
   const [ocrStage, setOcrStage] = useState("");
@@ -100,6 +102,14 @@ export function App() {
     void loadMonthData(month);
   }, [month, loadMonthData]);
 
+  // Pre-warm Fast OCR worker in the background so first slip reads immediately
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      prewarmSlipOcr(ocrMode);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [ocrMode]);
+
   const handleFilesSelected = useCallback(
     async (files: File[]) => {
       const images = files
@@ -115,8 +125,9 @@ export function App() {
       setOcrStage("กำลังเริ่มต้น OCR บนเครื่อง...");
       setDuplicateWarning(null);
 
-      const session = createSlipOcrSession();
+      const session = createSlipOcrSession(ocrMode);
       let successCount = 0;
+      let totalDurationMs = 0;
 
       try {
         for (let i = 0; i < images.length; i += 1) {
@@ -130,6 +141,7 @@ export function App() {
               setOcrStage(stage);
             });
 
+            totalDurationMs += parsed.durationMs ?? 0;
             const item: QueuedSlipItem = {
               queueId: crypto.randomUUID(),
               fileName: file.name || `slip-${i + 1}.png`,
@@ -150,9 +162,10 @@ export function App() {
         }
 
         if (successCount > 0) {
+          const secs = (totalDurationMs / 1000).toFixed(1);
           pushToast(
             "info",
-            `อ่านสลิปเสร็จแล้ว ${successCount} ใบ`,
+            `อ่านสลิปเสร็จแล้ว ${successCount} ใบ (${secs} วินาที)`,
             "กรุณาตรวจสอบยอดเงินและเลือกหมวดหมู่ก่อนกดบันทึก"
           );
         }
@@ -164,7 +177,7 @@ export function App() {
         setBatchStatusText(null);
       }
     },
-    [pushToast]
+    [ocrMode, pushToast]
   );
 
   // Consume shared images from PWA Web Share Target (?shared=true)
@@ -403,6 +416,8 @@ export function App() {
           progressPercent={ocrPercent}
           progressStage={ocrStage}
           batchStatusText={batchStatusText}
+          ocrMode={ocrMode}
+          onOcrModeChange={setOcrMode}
           onFilesSelected={handleFilesSelected}
         />
 
