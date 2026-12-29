@@ -18,7 +18,10 @@ const STORE_NAME = "folders";
 const FALLBACK_SEEN_STORAGE_KEY = "slipledger-fallback-folder-watermark-v2";
 const MAX_SEEN_PATHS = 50_000;
 const MAX_SCAN_DEPTH = 4;
-const PARALLEL_STAT_BATCH_SIZE = 64;
+const PARALLEL_STAT_BATCH_SIZE = 32;
+const FAST_TAIL_SAMPLE_SIZE = 80;
+const MIN_EPOCH_MS = Date.UTC(2015, 0, 1);
+const MAX_EPOCH_MS = Date.UTC(2035, 0, 1);
 export const MAX_BATCH_OCR_FILES = 20;
 
 export type FolderPermissionState = "granted" | "prompt" | "denied";
@@ -58,9 +61,7 @@ export interface WatchedFolderRecord {
   handle: ExtendedDirectoryHandle;
   autoWatch: boolean;
   autoOcr: boolean;
-  /** Compact relative paths of known images (fast name-only diff for 3,000+ files) */
   seenPaths?: string[];
-  /** Legacy field kept optional for seamless IndexedDB migration */
   seenKeys?: string[];
   lastScanAt: string | null;
   lastKnownCount: number;
@@ -79,6 +80,7 @@ export interface DirectoryEntryRef {
   handle: FileSystemFileHandle;
   name: string;
   relativePath: string;
+  filenameTimestampMs: number | null;
 }
 
 export interface FolderScanProgress {
@@ -118,6 +120,89 @@ export function normalizeImageFile(file: File): File {
     });
   }
   return file;
+}
+
+function buildBangkokMs(
+  rawYear: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0
+): number | null {
+  const year = rawYear >= 2400 ? rawYear - 543 : rawYear;
+  if (
+    year < 2015 ||
+    year > 2035 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return null;
+  }
+  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second) - 7 * 60 * 60 * 1000;
+  return Number.isFinite(utcMs) ? utcMs : null;
+}
+
+/**
+ * Extracts timestamp directly from bank slip filenames (0 disk I/O):
+ * - 13-digit Unix ms (e.g. Krungthai NEXT: 1767080400123.jpg)
+ * - 10-digit Unix sec (e.g. 1767080400.jpg)
+ * - YYYYMMDD_HHMMSS / YYYY-MM-DD_HH-MM-SS (CE or Buddhist Era 25xx)
+ * - YYYYMMDD / YYYY-MM-DD / DD-MM-YYYY
+ */
+export function extractTimestampFromFilename(name: string): number | null {
+  // 1. 13-digit Unix epoch milliseconds (very common in Krungthai NEXT / LINE / Android)
+  const msMatch = name.match(/(?<!\d)(1[4-9]\d{11}|20[0-4]\d{10})(?!\d)/);
+  if (msMatch) {
+    const val = Number(msMatch[1]);
+    if (val >= MIN_EPOCH_MS && val <= MAX_EPOCH_MS) {
+      return val;
+    }
+  }
+
+  // 2. YYYY-MM-DD with optional time (handles CE 20xx and BE 25xx)
+  const sepYmd = name.match(
+    /(?<!\d)(20\d{2}|25\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[T _.-]?([01]\d|2[0-3])[-_:.]?([0-5]\d)(?:[-_:.]?([0-5]\d))?)?(?!\d)/
+  );
+  if (sepYmd) {
+    const ts = buildBangkokMs(
+      Number(sepYmd[1]),
+      Number(sepYmd[2]),
+      Number(sepYmd[3]),
+      sepYmd[4] ? Number(sepYmd[4]) : 12,
+      sepYmd[5] ? Number(sepYmd[5]) : 0,
+      sepYmd[6] ? Number(sepYmd[6]) : 0
+    );
+    if (ts !== null) return ts;
+  }
+
+  // 3. DD-MM-YYYY (CE or BE)
+  const dmy = name.match(
+    /(?<!\d)(0[1-9]|[12]\d|3[01])[-_.](0[1-9]|1[0-2])[-_.](20\d{2}|25\d{2})(?!\d)/
+  );
+  if (dmy) {
+    const ts = buildBangkokMs(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]), 12, 0, 0);
+    if (ts !== null) return ts;
+  }
+
+  // 4. 10-digit Unix epoch seconds
+  const secMatch = name.match(/(?<!\d)(1[4-9]\d{8}|20[0-4]\d{7})(?!\d)/);
+  if (secMatch) {
+    const val = Number(secMatch[1]) * 1000;
+    if (val >= MIN_EPOCH_MS && val <= MAX_EPOCH_MS) {
+      return val;
+    }
+  }
+
+  return null;
 }
 
 export function getStartOfTodayBangkokMs(now: Date = new Date()): number {
@@ -250,7 +335,6 @@ export async function requestFolderPermission(
 
 /**
  * Fast directory listing: walks filenames only WITHOUT calling getFile().
- * Handles 3,000+ images in tens of milliseconds.
  */
 export async function listImageEntriesFast(
   handle: ExtendedDirectoryHandle,
@@ -291,9 +375,10 @@ export async function listImageEntriesFast(
       handle: entry as FileSystemFileHandle,
       name: entryName,
       relativePath: relPath,
+      filenameTimestampMs: extractTimestampFromFilename(entryName),
     });
 
-    if (onProgress && accumulator.length % 250 === 0) {
+    if (onProgress && accumulator.length % 500 === 0) {
       onProgress({
         phase: "listing",
         processed: accumulator.length,
@@ -305,9 +390,6 @@ export async function listImageEntriesFast(
   return accumulator;
 }
 
-/**
- * Reads File objects in parallel chunks so even 3,000+ files finish quickly without blocking UI.
- */
 async function readFilesInParallelBatches(
   entries: DirectoryEntryRef[],
   onProgress?: (progress: FolderScanProgress) => void
@@ -348,6 +430,65 @@ async function readFilesInParallelBatches(
 }
 
 /**
+ * Selects a tiny candidate subset from thousands of entries WITHOUT calling getFile() on all 3,000+ files:
+ * - If filenames contain dates/timestamps (>= 40% of folder), picks ONLY the matching/newest candidates in RAM (<5ms)
+ * - Otherwise for large folders (> 150 files), samples the tail of directory order + top natural-sorted filenames (max 80)
+ */
+function selectFastCandidates(
+  entries: DirectoryEntryRef[],
+  mode: "today" | "latest5" | "latest1"
+): { candidates: DirectoryEntryRef[]; strategy: "filename_date" | "tail_sample" | "full_small" } {
+  if (entries.length <= 120) {
+    return { candidates: entries, strategy: "full_small" };
+  }
+
+  const withTs = entries.filter((e) => e.filenameTimestampMs !== null);
+  const withoutTs = entries.filter((e) => e.filenameTimestampMs === null);
+
+  if (withTs.length >= entries.length * 0.4) {
+    withTs.sort((a, b) => (b.filenameTimestampMs ?? 0) - (a.filenameTimestampMs ?? 0));
+
+    if (mode === "today") {
+      // 14-hour margin covers UTC vs Bangkok (+07:00) filename differences; exact OS lastModified checked on candidates only
+      const marginStart = getStartOfTodayBangkokMs() - 14 * 60 * 60 * 1000;
+      const todayNamed = withTs.filter((e) => (e.filenameTimestampMs ?? 0) >= marginStart);
+      const extraUnparsed = withoutTs.slice(-20);
+      return {
+        candidates: [...todayNamed.slice(0, 60), ...extraUnparsed],
+        strategy: "filename_date",
+      };
+    }
+
+    const topCount = mode === "latest1" ? 12 : 20;
+    const extraUnparsed = withoutTs.slice(-15);
+    return {
+      candidates: [...withTs.slice(0, topCount), ...extraUnparsed],
+      strategy: "filename_date",
+    };
+  }
+
+  // Non-timestamped large folder: union of last 40 in iteration order + top 40 natural-sorted descending (max 80 getFile calls!)
+  const half = Math.floor(FAST_TAIL_SAMPLE_SIZE / 2);
+  const byPath = new Map<string, DirectoryEntryRef>();
+
+  for (const item of entries.slice(-half)) {
+    byPath.set(item.relativePath, item);
+  }
+
+  const naturalSorted = [...entries].sort((a, b) =>
+    b.name.localeCompare(a.name, undefined, { numeric: true, sensitivity: "base" })
+  );
+  for (const item of naturalSorted.slice(0, half)) {
+    byPath.set(item.relativePath, item);
+  }
+
+  return {
+    candidates: Array.from(byPath.values()),
+    strategy: "tail_sample",
+  };
+}
+
+/**
  * Ultra-fast incremental watcher scan:
  * - Walks filenames only (zero getFile() calls on existing 3,000+ files)
  * - Calls getFile() ONLY on newly arrived filenames!
@@ -367,12 +508,20 @@ export async function scanFolderForNewImages(
   let truncatedCount = 0;
 
   if (newEntries.length > 0) {
-    const loaded = await readFilesInParallelBatches(newEntries);
+    // If many new files arrived at once, prioritize newest by filename timestamp before calling getFile()
+    let toStat = newEntries;
+    if (newEntries.length > MAX_BATCH_OCR_FILES * 2) {
+      toStat = [...newEntries]
+        .sort((a, b) => (b.filenameTimestampMs ?? 0) - (a.filenameTimestampMs ?? 0))
+        .slice(0, MAX_BATCH_OCR_FILES * 2);
+      truncatedCount += newEntries.length - toStat.length;
+    }
+
+    const loaded = await readFilesInParallelBatches(toStat);
     loaded.sort((a, b) => a.file.lastModified - b.file.lastModified);
 
     if (loaded.length > MAX_BATCH_OCR_FILES) {
-      truncatedCount = loaded.length - MAX_BATCH_OCR_FILES;
-      // Pick the newest MAX_BATCH_OCR_FILES so recent slips are never buried
+      truncatedCount += loaded.length - MAX_BATCH_OCR_FILES;
       const recent = loaded.slice(loaded.length - MAX_BATCH_OCR_FILES);
       newFiles = recent.map((item) => normalizeImageFile(item.file));
     } else {
@@ -392,7 +541,8 @@ export async function scanFolderForNewImages(
 }
 
 /**
- * Selects either today's slips or latest N slips from a folder (fast parallel batch stat).
+ * Ultra-fast folder selection for 3,000+ images:
+ * Filters candidates in RAM first so getFile() runs on only ~10–80 files instead of 3,000+.
  */
 export async function pickSlipsFromDirectoryByMode(
   handle: ExtendedDirectoryHandle,
@@ -403,15 +553,26 @@ export async function pickSlipsFromDirectoryByMode(
   allPaths: string[];
   totalImages: number;
   truncatedCount: number;
+  stattedCount: number;
+  durationMs: number;
 }> {
+  const startedAt = performance.now();
   const entries = await listImageEntriesFast(handle, onProgress);
   const allPaths = entries.map((e) => e.relativePath);
 
   if (entries.length === 0) {
-    return { files: [], allPaths: [], totalImages: 0, truncatedCount: 0 };
+    return {
+      files: [],
+      allPaths: [],
+      totalImages: 0,
+      truncatedCount: 0,
+      stattedCount: 0,
+      durationMs: Math.round(performance.now() - startedAt),
+    };
   }
 
-  const loaded = await readFilesInParallelBatches(entries, onProgress);
+  const { candidates } = selectFastCandidates(entries, mode);
+  const loaded = await readFilesInParallelBatches(candidates, onProgress);
 
   let filtered = loaded;
   if (mode === "today") {
@@ -432,6 +593,8 @@ export async function pickSlipsFromDirectoryByMode(
     allPaths,
     totalImages: entries.length,
     truncatedCount,
+    stattedCount: candidates.length,
+    durationMs: Math.round(performance.now() - startedAt),
   };
 }
 
@@ -510,11 +673,6 @@ interface FallbackWatermarkEntry {
   recentNames: string[];
 }
 
-/**
- * Compact O(N) fallback folder selector for 3,000+ files:
- * - Never calls normalizeImageFile() on all 3,000 files
- * - Stores only a tiny timestamp watermark in localStorage (safe from quota limits)
- */
 export function selectFromFallbackDirectory(
   rawFiles: File[],
   folderKey: string,
@@ -551,7 +709,6 @@ export function selectFromFallbackDirectory(
     candidates = imageFiles;
     limit = 5;
   } else {
-    // newOnly: only files strictly newer than previous watermark (or first time -> baseline only)
     if (!prev) {
       candidates = [];
     } else {
@@ -570,7 +727,6 @@ export function selectFromFallbackDirectory(
     .slice(0, limit)
     .map((file) => normalizeImageFile(file));
 
-  // Save compact watermark (names at maxLastModified only)
   const namesAtMax = imageFiles
     .filter((f) => f.lastModified === maxLastModified)
     .map((f) => f.name)

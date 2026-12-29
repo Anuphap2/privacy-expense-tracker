@@ -300,13 +300,17 @@ export function FolderWatcherPanel({
       let selectedFiles: File[] = [];
       let totalImages = 0;
       let truncatedCount = 0;
+      let scanDurationMs = 0;
+      let stattedCount = 0;
 
       if (importMode === "newOnly") {
         // Ultra-fast name-only baseline: zero getFile() calls even for 3,000+ files
+        const t0 = performance.now();
         setScanProgress({ phase: "listing", processed: 0, total: 0 });
         const entries = await listImageEntriesFast(handle, (progress) => setScanProgress(progress));
         allPaths = entries.map((entry) => entry.relativePath);
         totalImages = entries.length;
+        scanDurationMs = Math.round(performance.now() - t0);
       } else {
         const result = await pickSlipsFromDirectoryByMode(handle, importMode, (progress) =>
           setScanProgress(progress)
@@ -315,6 +319,8 @@ export function FolderWatcherPanel({
         selectedFiles = result.files;
         totalImages = result.totalImages;
         truncatedCount = result.truncatedCount;
+        scanDurationMs = result.durationMs;
+        stattedCount = result.stattedCount;
       }
 
       const record: WatchedFolderRecord = {
@@ -344,11 +350,12 @@ export function FolderWatcherPanel({
         return;
       }
 
+      const scanSecs = (scanDurationMs / 1000).toFixed(2);
       if (importMode === "newOnly") {
         onNotify(
           "success",
-          `ตั้งฐานโฟลเดอร์ "${label}" เสร็จแล้ว (${totalImages.toLocaleString("th-TH")} รูป)`,
-          "ระบบจะเฝ้าดูเฉพาะรูปสลิปใหม่ที่เพิ่มเข้ามาหลังจากนี้แบบเร็วทันที"
+          `ตั้งฐาน "${label}" เสร็จใน ${scanSecs} วิ (${totalImages.toLocaleString("th-TH")} รูป)`,
+          "ระบบจะเฝ้าดูเฉพาะรูปสลิปใหม่ที่เพิ่มเข้ามาหลังจากนี้แบบทันที"
         );
         return;
       }
@@ -356,7 +363,7 @@ export function FolderWatcherPanel({
       if (selectedFiles.length === 0) {
         onNotify(
           "info",
-          `เพิ่มโฟลเดอร์ "${label}" แล้ว (${totalImages.toLocaleString("th-TH")} รูป)`,
+          `เพิ่ม "${label}" แล้วใน ${scanSecs} วิ (${totalImages.toLocaleString("th-TH")} รูป)`,
           "ยังไม่มีสลิปที่บันทึกวันนี้ ระบบเปิดเฝ้าดูรูปใหม่ให้แล้ว (หรือกด ดึงล่าสุด 1 ใบ เพื่อทดสอบ)"
         );
         return;
@@ -366,7 +373,7 @@ export function FolderWatcherPanel({
         truncatedCount > 0 ? ` (จำกัด ${MAX_BATCH_OCR_FILES} ใบล่าสุดต่อรอบ)` : "";
       onNotify(
         "success",
-        `เพิ่ม "${label}" แล้ว (พบทั้งหมด ${totalImages.toLocaleString("th-TH")} รูป)`,
+        `สแกน "${label}" เสร็จใน ${scanSecs} วิ (ตรวจ ${stattedCount}/${totalImages.toLocaleString("th-TH")} รูป)`,
         `กำลังอ่าน ${selectedFiles.length} ใบล่าสุด${truncateHint} และเฝ้าดูรูปใหม่ให้แล้ว`
       );
       onNewSlipsDetected(selectedFiles, label);

@@ -41,8 +41,6 @@ export interface UpdateTransactionInput {
   transaction_date?: string;
 }
 
-export type OcrSpeedMode = "tha+eng" | "eng";
-
 export interface ParsedSlipData {
   amount: number | null;
   transactionDate: string;
@@ -52,7 +50,6 @@ export interface ParsedSlipData {
   rawText: string;
   slipHash: string | null;
   durationMs?: number;
-  ocrMode?: OcrSpeedMode;
 }
 
 export const DEFAULT_CATEGORIES = [

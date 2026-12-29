@@ -19,7 +19,6 @@ import { createSlipOcrSession, prewarmSlipOcr } from "./lib/slipReader";
 import type {
   CreateTransactionInput,
   MonthlySummary,
-  OcrSpeedMode,
   Transaction,
   UpdateTransactionInput,
 } from "./types";
@@ -46,7 +45,6 @@ export function App() {
   const [txError, setTxError] = useState<string | null>(null);
 
   const [slipQueue, setSlipQueue] = useState<QueuedSlipItem[]>([]);
-  const [ocrMode, setOcrMode] = useState<OcrSpeedMode>("tha+eng");
   const [ocrProcessing, setOcrProcessing] = useState(false);
   const [ocrPercent, setOcrPercent] = useState(0);
   const [ocrStage, setOcrStage] = useState("");
@@ -105,10 +103,10 @@ export function App() {
   // Pre-warm Fast OCR worker in the background so first slip reads immediately
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      prewarmSlipOcr(ocrMode);
-    }, 1000);
+      prewarmSlipOcr();
+    }, 800);
     return () => window.clearTimeout(timer);
-  }, [ocrMode]);
+  }, []);
 
   const handleFilesSelected = useCallback(
     async (files: File[]) => {
@@ -125,7 +123,7 @@ export function App() {
       setOcrStage("กำลังเริ่มต้น OCR บนเครื่อง...");
       setDuplicateWarning(null);
 
-      const session = createSlipOcrSession(ocrMode);
+      const session = createSlipOcrSession();
       let successCount = 0;
       let totalDurationMs = 0;
 
@@ -177,7 +175,7 @@ export function App() {
         setBatchStatusText(null);
       }
     },
-    [ocrMode, pushToast]
+    [pushToast]
   );
 
   // Consume shared images from PWA Web Share Target (?shared=true)
@@ -416,8 +414,6 @@ export function App() {
           progressPercent={ocrPercent}
           progressStage={ocrStage}
           batchStatusText={batchStatusText}
-          ocrMode={ocrMode}
-          onOcrModeChange={setOcrMode}
           onFilesSelected={handleFilesSelected}
         />
 

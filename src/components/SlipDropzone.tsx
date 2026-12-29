@@ -1,15 +1,12 @@
 import { useRef, useState, type DragEvent } from "react";
-import { ClipboardPaste, FileImage, ShieldCheck, Upload, Zap } from "lucide-react";
+import { ClipboardPaste, FileImage, ShieldCheck, Upload } from "lucide-react";
 import { isSupportedSlipImage, normalizeImageFile } from "../lib/folderWatcher";
-import type { OcrSpeedMode } from "../types";
 
 interface SlipDropzoneProps {
   isProcessing: boolean;
   progressPercent: number;
   progressStage: string;
   batchStatusText: string | null;
-  ocrMode: OcrSpeedMode;
-  onOcrModeChange: (mode: OcrSpeedMode) => void;
   onFilesSelected: (files: File[]) => void;
 }
 
@@ -18,8 +15,6 @@ export function SlipDropzone({
   progressPercent,
   progressStage,
   batchStatusText,
-  ocrMode,
-  onOcrModeChange,
   onFilesSelected,
 }: SlipDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -50,7 +45,7 @@ export function SlipDropzone({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8D8D2] px-4 py-3">
         <div className="flex items-center gap-2">
           <FileImage className="h-4 w-4 text-[#166534]" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-[#141413]">อ่านสลิปธนาคาร (OCR ในเครื่อง)</h2>
+          <h2 className="text-sm font-semibold text-[#141413]">อ่านสลิปธนาคาร (Fast OCR ในเครื่อง)</h2>
         </div>
         <span className="inline-flex items-center gap-1 text-xs font-medium text-[#166534]">
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -58,42 +53,7 @@ export function SlipDropzone({
         </span>
       </div>
 
-      <div className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border border-[#D8D8D2] bg-[#F7F7F5] px-3 py-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#57564F]">
-            <Zap className="h-3.5 w-3.5 text-[#166534]" aria-hidden="true" />
-            โหมดความเร็ว OCR:
-          </div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="เลือกโหมดความเร็ว OCR">
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={() => onOcrModeChange("tha+eng")}
-              aria-pressed={ocrMode === "tha+eng"}
-              className={`h-9 rounded-sm border px-2.5 text-xs font-medium ${
-                ocrMode === "tha+eng"
-                  ? "border-[#166534] bg-[#ECFDF3] text-[#14532D]"
-                  : "border-[#D8D8D2] bg-[#FFFFFF] text-[#57564F] hover:bg-[#EFEFEA]"
-              }`}
-            >
-              ไทย + อังกฤษ (Fast)
-            </button>
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={() => onOcrModeChange("eng")}
-              aria-pressed={ocrMode === "eng"}
-              className={`h-9 rounded-sm border px-2.5 text-xs font-medium ${
-                ocrMode === "eng"
-                  ? "border-[#166534] bg-[#ECFDF3] text-[#14532D]"
-                  : "border-[#D8D8D2] bg-[#FFFFFF] text-[#57564F] hover:bg-[#EFEFEA]"
-              }`}
-            >
-              เร็วพิเศษ (ยอดเงิน/อังกฤษ &lt;1 วิ)
-            </button>
-          </div>
-        </div>
-
+      <div className="p-4">
         <div
           onDragOver={(event) => {
             event.preventDefault();
