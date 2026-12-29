@@ -1,0 +1,6 @@
+# Local development secrets for Wrangler / Cloudflare Vite plugin
+# Copy to .dev.vars for local dev. In production, set via:
+#   npx wrangler secret put APP_PASSWORD
+#   npx wrangler secret put JWT_SECRET
+APP_PASSWORD=change-me-pin-or-password
+JWT_SECRET=replace-with-random-32-plus-byte-secret

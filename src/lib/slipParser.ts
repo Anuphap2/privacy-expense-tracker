@@ -1,0 +1,417 @@
+const THAI_DIGITS: Record<string, string> = {
+  "๐": "0",
+  "๑": "1",
+  "๒": "2",
+  "๓": "3",
+  "๔": "4",
+  "๕": "5",
+  "๖": "6",
+  "๗": "7",
+  "๘": "8",
+  "๙": "9",
+};
+
+const THAI_MONTHS: Array<{ pattern: string; month: number }> = [
+  { pattern: "มกราคม", month: 1 },
+  { pattern: "กุมภาพันธ์", month: 2 },
+  { pattern: "มีนาคม", month: 3 },
+  { pattern: "เมษายน", month: 4 },
+  { pattern: "พฤษภาคม", month: 5 },
+  { pattern: "มิถุนายน", month: 6 },
+  { pattern: "กรกฎาคม", month: 7 },
+  { pattern: "สิงหาคม", month: 8 },
+  { pattern: "กันยายน", month: 9 },
+  { pattern: "ตุลาคม", month: 10 },
+  { pattern: "พฤศจิกายน", month: 11 },
+  { pattern: "ธันวาคม", month: 12 },
+  { pattern: "ม\\.?ค\\.?", month: 1 },
+  { pattern: "ก\\.?พ\\.?", month: 2 },
+  { pattern: "มี\\.?ค\\.?", month: 3 },
+  { pattern: "เม\\.?ย\\.?", month: 4 },
+  { pattern: "พ\\.?ค\\.?", month: 5 },
+  { pattern: "มิ\\.?ย\\.?", month: 6 },
+  { pattern: "ก\\.?ค\\.?", month: 7 },
+  { pattern: "ส\\.?ค\\.?", month: 8 },
+  { pattern: "ก\\.?ย\\.?", month: 9 },
+  { pattern: "ต\\.?ค\\.?", month: 10 },
+  { pattern: "พ\\.?ย\\.?", month: 11 },
+  { pattern: "ธ\\.?ค\\.?", month: 12 },
+];
+
+const ENGLISH_MONTHS: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
+export function normalizeOcrText(raw: string): string {
+  return raw
+    .replace(/[๐-๙]/g, (digit) => THAI_DIGITS[digit] ?? digit)
+    .replace(/\r\n?/g, "\n")
+    .replace(/(\d)\s*,\s*(\d{3})/g, "$1,$2")
+    .replace(/(\d)\s*\.\s*(\d{2})\b/g, "$1.$2");
+}
+
+function parseNumericAmount(value: string): number | null {
+  const cleaned = value.replace(/,/g, "").trim();
+  const parsed = Number.parseFloat(cleaned);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 100_000_000) {
+    return null;
+  }
+  return Math.round(parsed * 100) / 100;
+}
+
+const FEE_LINE_REGEX = /(?:ค่าธรรมเนียม|fee|ธรรมเนียม)/i;
+
+export function extractAmount(rawText: string): number | null {
+  const normalized = normalizeOcrText(rawText);
+  const lines = normalized
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  // 1. Highest priority: explicitly labeled amount lines (excluding fee lines)
+  const labeledRegex =
+    /(?:จำนวน(?:เงิน)?|ยอด(?:เงิน|โอน|ชำระ|สุทธิ)?|amount|total)\s*[:.-]?\s*(?:THB|฿)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+(?:\.[0-9]{1,2}))/i;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (FEE_LINE_REGEX.test(line)) {
+      continue;
+    }
+
+    const match = line.match(labeledRegex);
+    if (match?.[1]) {
+      const amount = parseNumericAmount(match[1]);
+      if (amount !== null) {
+        return amount;
+      }
+    }
+
+    // Label on this line, value on the immediate next line
+    if (/(?:จำนวน(?:เงิน)?|ยอด(?:เงิน|โอน|ชำระ)?|amount)\s*[:.-]?$/i.test(line) && lines[i + 1]) {
+      const nextLine = lines[i + 1];
+      if (!FEE_LINE_REGEX.test(nextLine)) {
+        const nextMatch = nextLine.match(
+          /(?:THB|฿)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+(?:\.[0-9]{1,2}))/i
+        );
+        if (nextMatch?.[1]) {
+          const amount = parseNumericAmount(nextMatch[1]);
+          if (amount !== null) {
+            return amount;
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Currency-tagged amounts (บาท / THB / ฿) on non-fee lines
+  const currencySuffixRegex =
+    /([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+\.[0-9]{2})\s*(?:บาท|บ\.|THB|฿)/i;
+  const currencyPrefixRegex =
+    /(?:THB|฿)\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+\.[0-9]{2})/i;
+
+  for (const line of lines) {
+    if (FEE_LINE_REGEX.test(line)) {
+      continue;
+    }
+    const suffixMatch = line.match(currencySuffixRegex);
+    if (suffixMatch?.[1]) {
+      const amount = parseNumericAmount(suffixMatch[1]);
+      if (amount !== null) {
+        return amount;
+      }
+    }
+    const prefixMatch = line.match(currencyPrefixRegex);
+    if (prefixMatch?.[1]) {
+      const amount = parseNumericAmount(prefixMatch[1]);
+      if (amount !== null) {
+        return amount;
+      }
+    }
+  }
+
+  // 3. Fallback: decimal currency-like token on non-fee lines
+  const decimalRegex = /\b([0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2}|[0-9]+\.[0-9]{2})\b/g;
+  for (const line of lines) {
+    if (FEE_LINE_REGEX.test(line)) {
+      continue;
+    }
+    const matches = [...line.matchAll(decimalRegex)];
+    for (const m of matches) {
+      const amount = parseNumericAmount(m[1]);
+      if (amount !== null) {
+        return amount;
+      }
+    }
+  }
+
+  return null;
+}
+
+function toGregorianYear(rawYear: number, assumeBuddhistTwoDigit: boolean): number {
+  if (rawYear >= 2400) {
+    return rawYear - 543;
+  }
+  if (rawYear >= 1900) {
+    return rawYear;
+  }
+  if (rawYear < 100) {
+    if (assumeBuddhistTwoDigit && rawYear >= 40) {
+      return 2500 + rawYear - 543;
+    }
+    return 2000 + rawYear;
+  }
+  return rawYear;
+}
+
+function buildBangkokIsoDate(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0
+): string | null {
+  if (
+    year < 2000 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return null;
+  }
+
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const isoWithOffset = `${year}-${pad(month)}-${pad(day)}T${pad(hour)}:${pad(minute)}:${pad(second)}+07:00`;
+  const parsed = new Date(isoWithOffset);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+  return parsed.toISOString();
+}
+
+function extractTimeFromSegment(text: string): { hour: number; minute: number; second: number } {
+  const timeMatch = text.match(/\b([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*([0-5]\d))?\s*(?:น\.|hrs?)?/i);
+  if (!timeMatch) {
+    return { hour: 0, minute: 0, second: 0 };
+  }
+  return {
+    hour: Number.parseInt(timeMatch[1], 10),
+    minute: Number.parseInt(timeMatch[2], 10),
+    second: timeMatch[3] ? Number.parseInt(timeMatch[3], 10) : 0,
+  };
+}
+
+export function extractTransactionDate(
+  rawText: string,
+  fallbackNow: Date = new Date()
+): { transactionDate: string; dateDetected: boolean } {
+  const normalized = normalizeOcrText(rawText);
+
+  // 1. Thai month format: e.g. "30 ธ.ค. 69 14:30 น." or "30 ธันวาคม 2569 - 14:30"
+  for (const { pattern, month } of THAI_MONTHS) {
+    const regex = new RegExp(
+      `(\\d{1,2})\\s+${pattern}\\s+(\\d{2,4})(?:[\\s,\\-–—]+([01]?\\d|2[0-3])\\s*[:.]\\s*([0-5]\\d)(?:\\s*[:.]\\s*([0-5]\\d))?)?`,
+      "i"
+    );
+    const match = normalized.match(regex);
+    if (match) {
+      const day = Number.parseInt(match[1], 10);
+      const year = toGregorianYear(Number.parseInt(match[2], 10), true);
+      let hour = match[3] ? Number.parseInt(match[3], 10) : 0;
+      let minute = match[4] ? Number.parseInt(match[4], 10) : 0;
+      let second = match[5] ? Number.parseInt(match[5], 10) : 0;
+
+      if (!match[3]) {
+        const nearby = normalized.slice(match.index ?? 0, (match.index ?? 0) + 60);
+        const t = extractTimeFromSegment(nearby);
+        hour = t.hour;
+        minute = t.minute;
+        second = t.second;
+      }
+
+      const iso = buildBangkokIsoDate(year, month, day, hour, minute, second);
+      if (iso) {
+        return { transactionDate: iso, dateDetected: true };
+      }
+    }
+  }
+
+  // 2. English month format: e.g. "30 Dec 2026 - 14:30" or "30 Dec 26, 14:30"
+  const engRegex =
+    /(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{2,4})(?:[\s,\-–—]+([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*([0-5]\d))?)?/i;
+  const engMatch = normalized.match(engRegex);
+  if (engMatch) {
+    const day = Number.parseInt(engMatch[1], 10);
+    const monthKey = engMatch[2].toLowerCase().replace(/\.$/, "");
+    const month = ENGLISH_MONTHS[monthKey];
+    const year = toGregorianYear(Number.parseInt(engMatch[3], 10), false);
+    const hour = engMatch[4] ? Number.parseInt(engMatch[4], 10) : 0;
+    const minute = engMatch[5] ? Number.parseInt(engMatch[5], 10) : 0;
+    const second = engMatch[6] ? Number.parseInt(engMatch[6], 10) : 0;
+    if (month) {
+      const iso = buildBangkokIsoDate(year, month, day, hour, minute, second);
+      if (iso) {
+        return { transactionDate: iso, dateDetected: true };
+      }
+    }
+  }
+
+  // 3. Numeric DD/MM/YYYY or DD-MM-YYYY
+  const dmyRegex =
+    /(\d{1,2})[/\-](\d{1,2})[/\-](\d{2,4})(?:[\s,\-–—]+([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*([0-5]\d))?)?/;
+  const dmyMatch = normalized.match(dmyRegex);
+  if (dmyMatch) {
+    const day = Number.parseInt(dmyMatch[1], 10);
+    const month = Number.parseInt(dmyMatch[2], 10);
+    const rawYear = Number.parseInt(dmyMatch[3], 10);
+    const year = toGregorianYear(rawYear, rawYear >= 50 && rawYear <= 99);
+    const hour = dmyMatch[4] ? Number.parseInt(dmyMatch[4], 10) : 0;
+    const minute = dmyMatch[5] ? Number.parseInt(dmyMatch[5], 10) : 0;
+    const second = dmyMatch[6] ? Number.parseInt(dmyMatch[6], 10) : 0;
+    const iso = buildBangkokIsoDate(year, month, day, hour, minute, second);
+    if (iso) {
+      return { transactionDate: iso, dateDetected: true };
+    }
+  }
+
+  // 4. ISO YYYY-MM-DD
+  const ymdRegex =
+    /(\d{4})[/\-](\d{1,2})[/\-](\d{1,2})(?:[\sT]+([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*([0-5]\d))?)?/;
+  const ymdMatch = normalized.match(ymdRegex);
+  if (ymdMatch) {
+    const year = toGregorianYear(Number.parseInt(ymdMatch[1], 10), false);
+    const month = Number.parseInt(ymdMatch[2], 10);
+    const day = Number.parseInt(ymdMatch[3], 10);
+    const hour = ymdMatch[4] ? Number.parseInt(ymdMatch[4], 10) : 0;
+    const minute = ymdMatch[5] ? Number.parseInt(ymdMatch[5], 10) : 0;
+    const second = ymdMatch[6] ? Number.parseInt(ymdMatch[6], 10) : 0;
+    const iso = buildBangkokIsoDate(year, month, day, hour, minute, second);
+    if (iso) {
+      return { transactionDate: iso, dateDetected: true };
+    }
+  }
+
+  return {
+    transactionDate: fallbackNow.toISOString(),
+    dateDetected: false,
+  };
+}
+
+export function detectBankName(rawText: string): string | null {
+  const lower = rawText.toLowerCase();
+  if (lower.includes("k+") || lower.includes("k-plus") || lower.includes("kasikorn") || rawText.includes("กสิกรไทย")) {
+    return "K-PLUS";
+  }
+  if (lower.includes("scb") || rawText.includes("ไทยพาณิชย์")) {
+    return "SCB";
+  }
+  if (lower.includes("krungthai") || lower.includes("ktb") || rawText.includes("กรุงไทย")) {
+    return "Krungthai";
+  }
+  if (lower.includes("bangkok bank") || lower.includes("bualuang") || rawText.includes("กรุงเทพ")) {
+    return "Bangkok Bank";
+  }
+  if (lower.includes("krungsri") || rawText.includes("กรุงศรี")) {
+    return "Krungsri";
+  }
+  if (lower.includes("ttb") || rawText.includes("ทหารไทยธนชาต")) {
+    return "ttb";
+  }
+  if (lower.includes("promptpay") || rawText.includes("พร้อมเพย์")) {
+    return "PromptPay";
+  }
+  return null;
+}
+
+export function extractSuggestedNote(rawText: string): string | null {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  for (const line of lines) {
+    const memoMatch = line.match(/^(?:บันทึกช่วยจำ|หมายเหตุ|note|memo)\s*[:.-]?\s*(.+)$/i);
+    if (memoMatch?.[1]) {
+      const cleaned = memoMatch[1].trim();
+      if (cleaned.length > 0 && cleaned.length <= 120) {
+        return cleaned;
+      }
+    }
+  }
+  return null;
+}
+
+export async function computeSlipHash(rawText: string): Promise<string | null> {
+  const canonical = normalizeOcrText(rawText)
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!canonical) {
+    return null;
+  }
+
+  const encoded = new TextEncoder().encode(canonical);
+  const digest = await crypto.subtle.digest("SHA-256", encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export async function parseSlipText(
+  rawText: string,
+  fallbackNow: Date = new Date()
+): Promise<{
+  amount: number | null;
+  transactionDate: string;
+  dateDetected: boolean;
+  bankName: string | null;
+  suggestedNote: string | null;
+  slipHash: string | null;
+}> {
+  const amount = extractAmount(rawText);
+  const { transactionDate, dateDetected } = extractTransactionDate(rawText, fallbackNow);
+  const bankName = detectBankName(rawText);
+  const suggestedNote = extractSuggestedNote(rawText);
+  const slipHash = await computeSlipHash(rawText);
+
+  return {
+    amount,
+    transactionDate,
+    dateDetected,
+    bankName,
+    suggestedNote,
+    slipHash,
+  };
+}

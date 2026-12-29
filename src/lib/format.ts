@@ -1,0 +1,82 @@
+const THAI_CURRENCY = new Intl.NumberFormat("th-TH", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const THAI_MONTH_FORMAT = new Intl.DateTimeFormat("th-TH", {
+  month: "long",
+  year: "numeric",
+  timeZone: "Asia/Bangkok",
+});
+
+const THAI_DATE_TIME_FORMAT = new Intl.DateTimeFormat("th-TH", {
+  day: "2-digit",
+  month: "short",
+  year: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+  timeZone: "Asia/Bangkok",
+});
+
+export function formatBaht(amount: number): string {
+  return `฿${THAI_CURRENCY.format(amount)}`;
+}
+
+export function getCurrentMonthValue(): string {
+  const now = new Date();
+  const bangkok = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  const year = bangkok.getUTCFullYear();
+  const month = String(bangkok.getUTCMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+export function shiftMonthValue(monthValue: string, delta: number): string {
+  const [yearStr, monthStr] = monthValue.split("-");
+  const date = new Date(Date.UTC(Number(yearStr), Number(monthStr) - 1 + delta, 1));
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+export function formatMonthLabel(monthValue: string): string {
+  const [yearStr, monthStr] = monthValue.split("-");
+  const date = new Date(`${yearStr}-${monthStr}-15T12:00:00+07:00`);
+  if (Number.isNaN(date.getTime())) {
+    return monthValue;
+  }
+  return THAI_MONTH_FORMAT.format(date);
+}
+
+export function formatTransactionDate(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return isoString;
+  }
+  return THAI_DATE_TIME_FORMAT.format(date);
+}
+
+export function isoToLocalDateTimeInput(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const bangkok = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  const y = bangkok.getUTCFullYear();
+  const m = String(bangkok.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(bangkok.getUTCDate()).padStart(2, "0");
+  const hh = String(bangkok.getUTCHours()).padStart(2, "0");
+  const mm = String(bangkok.getUTCMinutes()).padStart(2, "0");
+  return `${y}-${m}-${d}T${hh}:${mm}`;
+}
+
+export function localDateTimeInputToIso(inputValue: string): string {
+  if (!inputValue) {
+    return new Date().toISOString();
+  }
+  const parsed = new Date(`${inputValue}:00+07:00`);
+  if (Number.isNaN(parsed.getTime())) {
+    return new Date().toISOString();
+  }
+  return parsed.toISOString();
+}
