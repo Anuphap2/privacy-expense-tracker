@@ -46,6 +46,7 @@ export interface ParsedSlipData {
   transactionDate: string;
   dateDetected: boolean;
   bankName: string | null;
+  recipientName: string | null;
   suggestedNote: string | null;
   rawText: string;
   slipHash: string | null;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAutoTransactionNote,
   computeSlipHash,
   detectBankName,
   extractAmount,
+  extractRecipientName,
   extractTransactionDate,
   inferCategoryFromSlip,
   parseSlipText,
@@ -96,5 +98,58 @@ describe("Thai bank slip OCR parser", () => {
     expect(inferCategoryFromSlip("ShopeePay Thailand", null)).toBe("ช้อปปิ้ง");
     expect(inferCategoryFromSlip("AIS Fibre Bill", null)).toBe("บิล");
     expect(inferCategoryFromSlip("Random transfer", null)).toBe("ทั่วไป");
+  });
+
+  it("extracts recipient name from Krungthai NEXT, K-PLUS, SCB, and English slips", () => {
+    const ktbSlip = `
+      โอนเงินสำเร็จ
+      Krungthai NEXT
+      จาก
+      นาย อนุภาพ ทดสอบ
+      กรุงไทย
+      XXX-X-XX123-4
+      ไปยัง
+      นาย สมชาย ใจดี
+      กสิกรไทย
+      XXX-X-XX567-8
+      จำนวนเงิน 250.00 บาท
+    `;
+    expect(extractRecipientName(ktbSlip)).toBe("นาย สมชาย ใจดี");
+    expect(buildAutoTransactionNote("นาย สมชาย ใจดี", null, "Krungthai")).toBe(
+      "โอนให้ นาย สมชาย ใจดี"
+    );
+
+    const kplusSlip = `
+      โอนเงินสำเร็จ
+      30 ธ.ค. 69 14:30 น.
+      นาย อนุภาพ ทดสอบ
+      ธ.กสิกรไทย
+      xxx-x-x1234-x
+      นางสาว สมหญิง ใจดี
+      ธ.กรุงไทย
+      xxx-x-x5678-x
+      จำนวน: 500.00 บาท
+    `;
+    expect(extractRecipientName(kplusSlip)).toBe("นางสาว สมหญิง ใจดี");
+
+    const scbSlip = `
+      SCB ไทยพาณิชย์
+      จาก
+      นาย อนุภาพ ทดสอบ
+      ไปยัง บจก. ซีพี ออลล์
+      จำนวนเงิน 120.00 บาท
+    `;
+    expect(extractRecipientName(scbSlip)).toBe("บจก. ซีพี ออลล์");
+    expect(buildAutoTransactionNote("บจก. ซีพี ออลล์", "กาแฟ", "SCB")).toBe(
+      "โอนให้ บจก. ซีพี ออลล์ (กาแฟ)"
+    );
+
+    const engSlip = `
+      Bangkok Bank
+      From: MR. SENDER ONE
+      To: MR. SOMCHAI JAIDEE
+      Amount 315.00 THB
+    `;
+    expect(extractRecipientName(engSlip)).toBe("MR. SOMCHAI JAIDEE");
   });
 });

@@ -9,7 +9,7 @@ export interface SlipOcrProgress {
 }
 
 const FAST_LANG_PATH = "https://tessdata.projectnaptha.com/4.0.0_fast";
-const OCR_LANG = "eng";
+const OCR_LANG = "tha+eng";
 const MAX_IMAGE_WIDTH = 640;
 const MAX_IMAGE_HEIGHT = 1400;
 const IDLE_TERMINATE_MS = 3 * 60 * 1000;

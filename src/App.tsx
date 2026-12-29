@@ -15,7 +15,7 @@ import {
 } from "./lib/format";
 import { consumeSharedSlipsFromCache } from "./lib/shareTarget";
 import { isSupportedSlipImage, normalizeImageFile } from "./lib/folderWatcher";
-import { inferCategoryFromSlip } from "./lib/slipParser";
+import { buildAutoTransactionNote, inferCategoryFromSlip } from "./lib/slipParser";
 import { createSlipOcrSession, prewarmSlipOcr } from "./lib/slipReader";
 import type {
   CreateTransactionInput,
@@ -173,10 +173,15 @@ export function App() {
 
             if (autoSave && parsed.amount !== null && parsed.amount > 0) {
               setOcrStage("กำลังบันทึกลง D1 อัตโนมัติ...");
-              const category = inferCategoryFromSlip(parsed.rawText, parsed.suggestedNote);
-              const autoNote =
-                parsed.suggestedNote ??
-                (parsed.bankName ? `สลิป ${parsed.bankName}` : null);
+              const category = inferCategoryFromSlip(
+                parsed.rawText,
+                parsed.recipientName ?? parsed.suggestedNote
+              );
+              const autoNote = buildAutoTransactionNote(
+                parsed.recipientName,
+                parsed.suggestedNote,
+                parsed.bankName
+              );
 
               try {
                 const created = await createTransaction({

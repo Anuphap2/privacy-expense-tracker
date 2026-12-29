@@ -196,7 +196,7 @@ export function TransactionTable({
                     หมวดหมู่
                   </th>
                   <th scope="col" className="px-4 py-3">
-                    บันทึกเพิ่มเติม
+                    รายการ / โอนให้ใคร
                   </th>
                   <th scope="col" className="px-4 py-3 text-right">
                     จำนวนเงิน

@@ -423,6 +423,130 @@ export function inferCategoryFromSlip(rawText: string, note: string | null): str
   return "ทั่วไป";
 }
 
+const BANK_ONLY_REGEX =
+  /^(?:ธ\.?\s*)?(?:กสิกรไทย|กรุงไทย|ไทยพาณิชย์|กรุงเทพ|กรุงศรี(?:อยุธยา)?|ออมสิน|ทหารไทยธนชาต|ธ\.ก\.ส\.?|ยูโอบี|ซีไอเอ็มบี|ทิสโก้|เกียรตินาคินภัทร|แลนด์แอนด์เฮ้าส์|พร้อมเพย์|ทรูมันนี่|k\+?|k-?plus|kbank|kasikorn(?:bank)?|krungthai(?:\s*next)?|ktb|scb(?:\s*easy)?|bangkok\s*bank|bbl|bualuang|krungsri|kma|ttb(?:\s*touch)?|gsb|mymo|uob|cimb|promptpay|truemoney)(?:\s*(?:bank|public|co\.?,?\s*ltd\.?))?$/i;
+
+const NOISE_LINE_REGEX =
+  /(?:โอนเงินสำเร็จ|ชำระเงินสำเร็จ|จ่ายบิลสำเร็จ|เติมเงินสำเร็จ|ทำรายการสำเร็จ|รายการสำเร็จ|transaction\s*successful|transfer\s*successful|payment\s*successful|successful|รหัสอ้างอิง|เลขที่อ้างอิง|เลขที่รายการ|รหัสรายการ|reference|ref\.?\s*(?:no|id)?|จำนวน(?:เงิน)?|ยอด(?:เงิน|โอน|ชำระ|สุทธิ)|ค่าธรรมเนียม|amount|total|fee|บันทึกช่วยจำ|หมายเหตุ|memo|note|วันที่|เวลา|date|time|สแกนตรวจสอบ|ตรวจสอบสลิป|verify\s*slip|e-?slip|promptpay\s*id|รหัสพร้อมเพย์|บัญชีผู้โอน|จากบัญชี|จาก$|from$)/i;
+
+const MASKED_ACCOUNT_REGEX = /(?:x{2,}|X{2,}|\*{2,}|^\d[\d\s-]{6,}$)/;
+
+const PERSON_OR_MERCHANT_PREFIX_REGEX =
+  /^(?:นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.|คุณ|บจก\.?|บมจ\.?|หจก\.?|บริษัท|ร้าน|ห้าง|mr\.?|mrs\.?|ms\.?|miss|dr\.?|khun)\s+/i;
+
+const RECIPIENT_LABEL_REGEX =
+  /^(?:ไปยัง|ไปที่|ถึง|โอนไปยัง|โอนไปที่|ผู้รับ(?:เงิน|โอน)?|ชื่อผู้รับ|บัญชีผู้รับ|ร้านค้า|ผู้ให้บริการ|to|paid\s*to|transfer\s*to|recipient|beneficiary|merchant|biller)\s*[:.-]?\s*(.*)$/i;
+
+function cleanRecipientCandidate(raw: string): string | null {
+  const cleaned = raw
+    .replace(/^[\s•·\-–—:>»→↓]+/, "")
+    .replace(/[\s•·\-–—]+$/, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  if (cleaned.length < 2 || cleaned.length > 80) {
+    return null;
+  }
+  if (BANK_ONLY_REGEX.test(cleaned)) {
+    return null;
+  }
+  if (NOISE_LINE_REGEX.test(cleaned)) {
+    return null;
+  }
+  if (MASKED_ACCOUNT_REGEX.test(cleaned)) {
+    return null;
+  }
+  // Reject lines that are mostly digits/amounts/dates
+  if (/^[\d,./:\s+-]+(?:บาท|บ\.|thb|฿|น\.)?$/i.test(cleaned)) {
+    return null;
+  }
+  if (!/[ก-๙a-zA-Z]{2,}/.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+
+export function extractRecipientName(rawText: string): string | null {
+  const normalized = normalizeOcrText(rawText);
+  const lines = normalized
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  // Strategy 1: Explicit recipient label ("ไปยัง", "ถึง", "ผู้รับ", "To", "Merchant", etc.)
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(RECIPIENT_LABEL_REGEX);
+    if (!match) continue;
+
+    // Name on the same line after the label
+    const inlineValue = match[1]?.trim();
+    if (inlineValue) {
+      const candidate = cleanRecipientCandidate(inlineValue);
+      if (candidate) return candidate;
+    }
+
+    // Or look ahead up to 3 lines below the label (skipping bank name / account lines)
+    for (let offset = 1; offset <= 3 && i + offset < lines.length; offset += 1) {
+      const nextLine = lines[i + offset];
+      if (/^(?:จำนวน|ยอด|ค่าธรรมเนียม|amount|fee|รหัสอ้างอิง|ref)/i.test(nextLine)) {
+        break;
+      }
+      const candidate = cleanRecipientCandidate(nextLine);
+      if (candidate) return candidate;
+    }
+  }
+
+  // Strategy 2: Two-block layout (e.g. K-PLUS: Sender block first, Recipient block second)
+  const namedCandidates: string[] = [];
+  for (const line of lines) {
+    if (PERSON_OR_MERCHANT_PREFIX_REGEX.test(line)) {
+      const candidate = cleanRecipientCandidate(line);
+      if (candidate) {
+        namedCandidates.push(candidate);
+      }
+    }
+  }
+  if (namedCandidates.length >= 2) {
+    return namedCandidates[1];
+  }
+
+  // Strategy 3: Line immediately above the 2nd bank/masked-account line
+  const aboveAccountCandidates: string[] = [];
+  for (let i = 1; i < lines.length; i += 1) {
+    if (BANK_ONLY_REGEX.test(lines[i]) || MASKED_ACCOUNT_REGEX.test(lines[i])) {
+      const prev = cleanRecipientCandidate(lines[i - 1]);
+      if (prev && !aboveAccountCandidates.includes(prev)) {
+        aboveAccountCandidates.push(prev);
+      }
+    }
+  }
+  if (aboveAccountCandidates.length >= 2) {
+    return aboveAccountCandidates[1];
+  }
+
+  return null;
+}
+
+export function buildAutoTransactionNote(
+  recipientName: string | null,
+  suggestedNote: string | null,
+  bankName: string | null
+): string | null {
+  if (recipientName && suggestedNote) {
+    return `โอนให้ ${recipientName} (${suggestedNote})`.slice(0, 300);
+  }
+  if (recipientName) {
+    return `โอนให้ ${recipientName}`.slice(0, 300);
+  }
+  if (suggestedNote) {
+    return suggestedNote.slice(0, 300);
+  }
+  if (bankName) {
+    return `สลิป ${bankName}`;
+  }
+  return null;
+}
+
 export async function parseSlipText(
   rawText: string,
   fallbackNow: Date = new Date()
@@ -431,12 +555,14 @@ export async function parseSlipText(
   transactionDate: string;
   dateDetected: boolean;
   bankName: string | null;
+  recipientName: string | null;
   suggestedNote: string | null;
   slipHash: string | null;
 }> {
   const amount = extractAmount(rawText);
   const { transactionDate, dateDetected } = extractTransactionDate(rawText, fallbackNow);
   const bankName = detectBankName(rawText);
+  const recipientName = extractRecipientName(rawText);
   const suggestedNote = extractSuggestedNote(rawText);
   const slipHash = await computeSlipHash(rawText);
 
@@ -445,6 +571,7 @@ export async function parseSlipText(
     transactionDate,
     dateDetected,
     bankName,
+    recipientName,
     suggestedNote,
     slipHash,
   };

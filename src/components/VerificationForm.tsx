@@ -14,6 +14,7 @@ import {
   type TransactionType,
 } from "../types";
 import { isoToLocalDateTimeInput, localDateTimeInputToIso } from "../lib/format";
+import { buildAutoTransactionNote, inferCategoryFromSlip } from "../lib/slipParser";
 
 export interface QueuedSlipItem {
   queueId: string;
@@ -55,8 +56,19 @@ export function VerificationForm({
     if (activeSlip) {
       setType("expense");
       setAmountText(activeSlip.parsed.amount !== null ? String(activeSlip.parsed.amount) : "");
-      setCategory("อาหาร");
-      setNote(activeSlip.parsed.suggestedNote ?? "");
+      setCategory(
+        inferCategoryFromSlip(
+          activeSlip.parsed.rawText,
+          activeSlip.parsed.recipientName ?? activeSlip.parsed.suggestedNote
+        )
+      );
+      setNote(
+        buildAutoTransactionNote(
+          activeSlip.parsed.recipientName,
+          activeSlip.parsed.suggestedNote,
+          activeSlip.parsed.bankName
+        ) ?? ""
+      );
       setDateTimeInput(isoToLocalDateTimeInput(activeSlip.parsed.transactionDate));
       setShowRawOcr(false);
       setValidationError(null);
