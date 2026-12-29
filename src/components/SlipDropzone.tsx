@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from "react";
-import { CheckCircle2, ClipboardPaste, FileImage, ShieldCheck, Upload } from "lucide-react";
+import { ImagePlus, Loader2 } from "lucide-react";
 import { isSupportedSlipImage, normalizeImageFile } from "../lib/folderWatcher";
 
 interface SlipDropzoneProps {
@@ -7,8 +7,6 @@ interface SlipDropzoneProps {
   progressPercent: number;
   progressStage: string;
   batchStatusText: string | null;
-  autoSave: boolean;
-  onToggleAutoSave: () => void;
   onFilesSelected: (files: File[]) => void;
 }
 
@@ -17,8 +15,6 @@ export function SlipDropzone({
   progressPercent,
   progressStage,
   batchStatusText,
-  autoSave,
-  onToggleAutoSave,
   onFilesSelected,
 }: SlipDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -42,117 +38,77 @@ export function SlipDropzone({
   }
 
   return (
-    <section
-      aria-label="นำเข้าสลิปธนาคาร"
-      className="border border-[#D8D8D2] bg-[#FFFFFF]"
+    <div
+      onDragOver={(event) => {
+        event.preventDefault();
+        if (!isProcessing) setIsDragging(true);
+      }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={handleDrop}
+      className={`rounded-xl border transition-colors ${
+        isDragging
+          ? "border-[#166534] bg-[#EDF7F0]"
+          : "border-[#E4E4DE] bg-[#FFFFFF]"
+      }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8D8D2] px-4 py-3">
-        <div className="flex items-center gap-2">
-          <FileImage className="h-4 w-4 text-[#166534]" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-[#141413]">อ่านสลิปธนาคาร (Fast OCR ในเครื่อง)</h2>
-        </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        disabled={isProcessing}
+        onChange={(event) => {
+          const files = extractImages(event.target.files);
+          if (files.length > 0) {
+            onFilesSelected(files);
+          }
+          event.target.value = "";
+        }}
+        className="sr-only"
+        id="slip-file-input"
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
+      {isProcessing ? (
+        <div className="px-4 py-4" aria-live="polite">
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <span className="inline-flex items-center gap-2 font-medium text-[#181816]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#166534]" aria-hidden="true" />
+              {batchStatusText ? `${batchStatusText} (${progressStage})` : progressStage}
+            </span>
+            <span className="font-mono text-xs font-semibold text-[#166534]">
+              {progressPercent}%
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPercent}
+            aria-label="ความคืบหน้าการอ่านสลิป"
+            className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFEFEB]"
+          >
+            <div
+              className="h-full rounded-full bg-[#166534] transition-[width] duration-150"
+              style={{ width: `${Math.max(6, Math.min(100, progressPercent))}%` }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between">
           <button
             type="button"
-            disabled={isProcessing}
-            onClick={onToggleAutoSave}
-            aria-pressed={autoSave}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-sm border px-2.5 text-xs font-semibold transition-colors ${
-              autoSave
-                ? "border-[#166534] bg-[#ECFDF3] text-[#14532D]"
-                : "border-[#D8D8D2] bg-[#F7F7F5] text-[#57564F] hover:bg-[#EFEFEA]"
-            }`}
+            onClick={() => inputRef.current?.click()}
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#166534] px-5 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#14532D] active:bg-[#0F3F22] sm:w-auto"
           >
-            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {autoSave ? "บันทึกอัตโนมัติ: เปิด" : "บันทึกอัตโนมัติ: ปิด (ตรวจก่อน)"}
+            <ImagePlus className="h-4 w-4" aria-hidden="true" />
+            เพิ่มสลิป (อ่านแล้วบันทึกเลย)
           </button>
 
-          <span className="hidden items-center gap-1 text-xs font-medium text-[#166534] sm:inline-flex">
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            ไม่ส่งรูปขึ้นเซิร์ฟเวอร์
-          </span>
-        </div>
-      </div>
-
-      <div className="p-4">
-        <div
-          onDragOver={(event) => {
-            event.preventDefault();
-            if (!isProcessing) setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          className={`border border-dashed px-4 py-6 text-center transition-colors ${
-            isDragging
-              ? "border-[#166534] bg-[#ECFDF3]"
-              : "border-[#B8B8B0] bg-[#F7F7F5]"
-          }`}
-        >
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            disabled={isProcessing}
-            onChange={(event) => {
-              const files = extractImages(event.target.files);
-              if (files.length > 0) {
-                onFilesSelected(files);
-              }
-              event.target.value = "";
-            }}
-            className="sr-only"
-            id="slip-file-input"
-          />
-
-          <p className="text-sm font-medium text-[#141413]">
-            {autoSave
-              ? "วางหรือเลือกรูปสลิป อ่านเสร็จแล้วบันทึกลง D1 ให้อัตโนมัติทันที"
-              : "ลากไฟล์สลิปมาวาง หรือกดเลือกได้หลายรูปพร้อมกัน"}
+          <p className="text-center text-xs text-[#66655E] sm:text-right">
+            ลากรูปมาวาง หรือกด <kbd className="rounded border border-[#E4E4DE] bg-[#F6F6F3] px-1.5 py-0.5 font-mono text-[11px] text-[#181816]">Ctrl+V</kbd> วางได้ทันที
           </p>
-          <p className="mt-1 inline-flex items-center justify-center gap-1.5 text-xs text-[#57564F]">
-            <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
-            รองรับการกด Ctrl+V วางรูปจากคลิปบอร์ดได้ทันที (สลิปซ้ำข้ามอัตโนมัติ)
-          </p>
-
-          <div className="mt-4 flex justify-center">
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={() => inputRef.current?.click()}
-              className="inline-flex h-11 items-center gap-2 rounded-sm bg-[#141413] px-4 text-sm font-semibold text-[#FFFFFF] hover:bg-[#2A2A27] disabled:opacity-50"
-            >
-              <Upload className="h-4 w-4" aria-hidden="true" />
-              {isProcessing ? "กำลังอ่านและบันทึกสลิป..." : "เลือกรูปสลิป"}
-            </button>
-          </div>
         </div>
-
-        {isProcessing && (
-          <div className="mt-3 border border-[#D8D8D2] bg-[#F7F7F5] p-3" aria-live="polite">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-[#141413]">
-                {batchStatusText ? `${batchStatusText}: ${progressStage}` : progressStage}
-              </span>
-              <span className="font-mono font-semibold text-[#166534]">{progressPercent}%</span>
-            </div>
-            <div
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={progressPercent}
-              aria-label="ความคืบหน้าการอ่านสลิป"
-              className="mt-2 h-2 w-full bg-[#D8D8D2]"
-            >
-              <div
-                className="h-full bg-[#166534] transition-[width] duration-150"
-                style={{ width: `${Math.max(4, Math.min(100, progressPercent))}%` }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
+      )}
+    </div>
   );
 }

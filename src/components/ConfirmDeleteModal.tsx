@@ -16,16 +16,14 @@ export function ConfirmDeleteModal({
   onConfirm,
 }: ConfirmDeleteModalProps) {
   return (
-    <Modal open={Boolean(transaction)} title="ยืนยันการลบรายการ" onClose={onClose}>
+    <Modal open={Boolean(transaction)} title="ลบรายการนี้?" onClose={onClose}>
       {transaction && (
         <div className="space-y-4">
-          <p className="text-sm leading-relaxed text-[#141413]">
-            ต้องการลบรายการนี้ออกจากฐานข้อมูลใช่หรือไม่? การลบไม่สามารถย้อนกลับได้
-          </p>
-
-          <div className="border border-[#D8D8D2] bg-[#F7F7F5] p-3 text-sm">
+          <div className="rounded-lg bg-[#F6F6F3] p-3.5 text-sm">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[#141413]">{transaction.category}</span>
+              <span className="font-semibold text-[#181816]">
+                {transaction.note || transaction.category}
+              </span>
               <span
                 className={`font-mono font-semibold ${
                   transaction.type === "income" ? "text-[#15803D]" : "text-[#B91C1C]"
@@ -35,9 +33,8 @@ export function ConfirmDeleteModal({
                 {formatBaht(transaction.amount)}
               </span>
             </div>
-            {transaction.note && <p className="mt-1 text-xs text-[#57564F]">{transaction.note}</p>}
-            <p className="mt-1 font-mono text-xs text-[#57564F]">
-              {formatTransactionDate(transaction.transaction_date)}
+            <p className="mt-1 font-mono text-xs text-[#66655E]">
+              {transaction.category} / {formatTransactionDate(transaction.transaction_date)}
             </p>
           </div>
 
@@ -46,7 +43,7 @@ export function ConfirmDeleteModal({
               type="button"
               onClick={onClose}
               disabled={deleting}
-              className="h-11 rounded-sm border border-[#D8D8D2] bg-[#FFFFFF] px-4 text-sm font-medium text-[#141413] hover:bg-[#EFEFEA]"
+              className="h-11 rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-4 text-sm font-medium text-[#181816] hover:bg-[#F6F6F3]"
             >
               ยกเลิก
             </button>
@@ -54,7 +51,7 @@ export function ConfirmDeleteModal({
               type="button"
               onClick={() => onConfirm(transaction.id)}
               disabled={deleting}
-              className="h-11 rounded-sm bg-[#B91C1C] px-4 text-sm font-semibold text-[#FFFFFF] hover:bg-[#991B1B] disabled:opacity-60"
+              className="h-11 rounded-lg bg-[#B91C1C] px-5 text-sm font-semibold text-[#FFFFFF] hover:bg-[#991B1B] disabled:opacity-60"
             >
               {deleting ? "กำลังลบ..." : "ลบรายการ"}
             </button>

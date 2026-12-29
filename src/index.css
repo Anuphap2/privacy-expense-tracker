@@ -1,21 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #F7F7F5;
+  --bg-canvas: #F6F6F3;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #EFEFEA;
-  --text-ink: #141413;
-  --text-muted: #57564F;
-  --border-rule: #D8D8D2;
-  --border-strong: #141413;
-  --accent-forest: #166534;
-  --accent-forest-hover: #14532D;
-  --accent-forest-tint: #ECFDF3;
-  --expense-red: #B91C1C;
-  --expense-tint: #FEF2F2;
-  --income-green: #15803D;
-  --income-tint: #F0FDF4;
-  --warn-amber: #92400E;
+  --bg-subtle: #EFEFEB;
+  --text-ink: #181816;
+  --text-muted: #66655E;
+  --border-hairline: #E4E4DE;
+  --border-strong: #C9C9C0;
+  --accent: #166534;
+  --accent-hover: #14532D;
+  --accent-tint: #EDF7F0;
+  --expense: #B91C1C;
+  --expense-tint: #FDF2F2;
+  --income: #15803D;
+  --income-tint: #EDF7F0;
+  --warn: #92400E;
   --warn-tint: #FFFBEB;
   --warn-border: #D97706;
 }
@@ -25,6 +25,7 @@
     font-family: "IBM Plex Sans Thai", "Noto Sans Thai", system-ui, -apple-system, sans-serif;
     background-color: var(--bg-canvas);
     color: var(--text-ink);
+    caret-color: var(--accent);
   }
 
   .font-mono,
@@ -48,8 +49,13 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent-forest);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: rgba(22, 101, 52, 0.16);
+    color: #14532D;
   }
 }
 

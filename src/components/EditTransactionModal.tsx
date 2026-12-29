@@ -15,6 +15,8 @@ interface EditTransactionModalProps {
   onSave: (id: string, input: UpdateTransactionInput) => Promise<void>;
 }
 
+const EDIT_CATEGORIES = DEFAULT_CATEGORIES.filter((c) => c !== "อื่นๆ");
+
 export function EditTransactionModal({
   transaction,
   saving,
@@ -44,7 +46,7 @@ export function EditTransactionModal({
 
     const parsedAmount = Number.parseFloat(amountText.replace(/,/g, "").trim());
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setError("กรุณากรอกยอดเงินที่มากกว่า 0");
+      setError("ใส่ยอดเงินที่มากกว่า 0");
       return;
     }
 
@@ -59,17 +61,15 @@ export function EditTransactionModal({
   }
 
   return (
-    <Modal open={Boolean(transaction)} title="แก้ไขรายการธุรกรรม" onClose={onClose}>
+    <Modal open={Boolean(transaction)} title="แก้ไขรายการ" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#F6F6F3] p-1">
           <button
             type="button"
             onClick={() => setType("expense")}
             aria-pressed={type === "expense"}
-            className={`h-11 rounded-sm border text-sm font-semibold ${
-              type === "expense"
-                ? "border-[#B91C1C] bg-[#FEF2F2] text-[#991B1B]"
-                : "border-[#D8D8D2] bg-[#FFFFFF] text-[#57564F]"
+            className={`h-10 rounded-md text-sm font-semibold ${
+              type === "expense" ? "bg-[#FFFFFF] text-[#B91C1C] shadow-xs" : "text-[#66655E]"
             }`}
           >
             รายจ่าย
@@ -78,10 +78,8 @@ export function EditTransactionModal({
             type="button"
             onClick={() => setType("income")}
             aria-pressed={type === "income"}
-            className={`h-11 rounded-sm border text-sm font-semibold ${
-              type === "income"
-                ? "border-[#15803D] bg-[#F0FDF4] text-[#166534]"
-                : "border-[#D8D8D2] bg-[#FFFFFF] text-[#57564F]"
+            className={`h-10 rounded-md text-sm font-semibold ${
+              type === "income" ? "bg-[#FFFFFF] text-[#15803D] shadow-xs" : "text-[#66655E]"
             }`}
           >
             รายรับ
@@ -89,8 +87,8 @@ export function EditTransactionModal({
         </div>
 
         <div>
-          <label htmlFor="edit-amount" className="mb-1 block text-xs font-semibold text-[#57564F]">
-            ยอดเงิน (บาท)
+          <label htmlFor="edit-amount" className="mb-1 block text-xs font-medium text-[#66655E]">
+            จำนวนเงิน (บาท)
           </label>
           <input
             id="edit-amount"
@@ -99,37 +97,23 @@ export function EditTransactionModal({
             required
             value={amountText}
             onChange={(e) => setAmountText(e.target.value)}
-            className="h-11 w-full rounded-sm border border-[#D8D8D2] px-3 font-mono text-base font-semibold text-[#141413] focus:border-[#166534] focus:outline-none"
+            className="h-12 w-full rounded-lg border border-[#E4E4DE] px-3.5 font-mono text-lg font-semibold text-[#181816] focus:border-[#166534] focus:outline-none"
           />
         </div>
 
         <div>
-          <label htmlFor="edit-date" className="mb-1 block text-xs font-semibold text-[#57564F]">
-            วันและเวลา (เวลาไทย)
-          </label>
-          <input
-            id="edit-date"
-            type="datetime-local"
-            required
-            value={dateTimeInput}
-            onChange={(e) => setDateTimeInput(e.target.value)}
-            className="h-11 w-full rounded-sm border border-[#D8D8D2] px-3 font-mono text-sm text-[#141413] focus:border-[#166534] focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <span className="mb-1 block text-xs font-semibold text-[#57564F]">หมวดหมู่</span>
+          <span className="mb-1.5 block text-xs font-medium text-[#66655E]">หมวดหมู่</span>
           <div className="flex flex-wrap gap-1.5">
-            {DEFAULT_CATEGORIES.map((cat) => (
+            {EDIT_CATEGORIES.map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
                 aria-pressed={category === cat}
-                className={`h-10 rounded-sm border px-2.5 text-xs font-medium ${
+                className={`h-9 rounded-full border px-3 text-xs font-medium ${
                   category === cat
-                    ? "border-[#141413] bg-[#141413] text-[#FFFFFF]"
-                    : "border-[#D8D8D2] bg-[#FFFFFF] text-[#141413]"
+                    ? "border-[#181816] bg-[#181816] text-[#FFFFFF]"
+                    : "border-[#E4E4DE] bg-[#FFFFFF] text-[#181816]"
                 }`}
               >
                 {cat}
@@ -139,8 +123,8 @@ export function EditTransactionModal({
         </div>
 
         <div>
-          <label htmlFor="edit-note" className="mb-1 block text-xs font-semibold text-[#57564F]">
-            บันทึกเพิ่มเติม
+          <label htmlFor="edit-note" className="mb-1 block text-xs font-medium text-[#66655E]">
+            โอนให้ใคร / โน้ต
           </label>
           <input
             id="edit-note"
@@ -148,12 +132,26 @@ export function EditTransactionModal({
             maxLength={300}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className="h-11 w-full rounded-sm border border-[#D8D8D2] px-3 text-sm text-[#141413] focus:border-[#166534] focus:outline-none"
+            className="h-11 w-full rounded-lg border border-[#E4E4DE] px-3 text-sm text-[#181816] focus:border-[#166534] focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="edit-date" className="mb-1 block text-xs font-medium text-[#66655E]">
+            วันและเวลา
+          </label>
+          <input
+            id="edit-date"
+            type="datetime-local"
+            required
+            value={dateTimeInput}
+            onChange={(e) => setDateTimeInput(e.target.value)}
+            className="h-11 w-full rounded-lg border border-[#E4E4DE] px-3 font-mono text-sm text-[#181816] focus:border-[#166534] focus:outline-none"
           />
         </div>
 
         {error && (
-          <p role="alert" className="border border-[#B91C1C] bg-[#FEF2F2] px-3 py-2 text-sm text-[#991B1B]">
+          <p role="alert" className="rounded-lg bg-[#FDF2F2] px-3 py-2 text-sm text-[#991B1B]">
             {error}
           </p>
         )}
@@ -163,16 +161,16 @@ export function EditTransactionModal({
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="h-11 rounded-sm border border-[#D8D8D2] bg-[#FFFFFF] px-4 text-sm font-medium text-[#141413] hover:bg-[#EFEFEA]"
+            className="h-11 rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-4 text-sm font-medium text-[#181816] hover:bg-[#F6F6F3]"
           >
             ยกเลิก
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="h-11 rounded-sm bg-[#166534] px-4 text-sm font-semibold text-[#FFFFFF] hover:bg-[#14532D] disabled:opacity-60"
+            className="h-11 rounded-lg bg-[#166534] px-5 text-sm font-semibold text-[#FFFFFF] hover:bg-[#14532D] disabled:opacity-60"
           >
-            {saving ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+            {saving ? "กำลังบันทึก..." : "บันทึก"}
           </button>
         </div>
       </form>

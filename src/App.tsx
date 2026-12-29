@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderSync, Plus } from "lucide-react";
 import {
   ApiError,
   createTransaction,
@@ -26,10 +26,11 @@ import type {
 import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
 import { EditTransactionModal } from "./components/EditTransactionModal";
 import { FolderWatcherPanel } from "./components/FolderWatcherPanel";
+import { QuickEntryModal } from "./components/QuickEntryModal";
 import { SlipDropzone } from "./components/SlipDropzone";
 import { ToastContainer, type ToastItem, type ToastVariant } from "./components/ToastContainer";
-import { VerificationForm, type QueuedSlipItem } from "./components/VerificationForm";
 import { TransactionTable } from "./components/TransactionTable";
+import { VerificationForm, type QueuedSlipItem } from "./components/VerificationForm";
 
 const AUTO_SAVE_STORAGE_KEY = "slipledger-auto-save-v1";
 
@@ -66,6 +67,10 @@ export function App() {
   const [submittingForm, setSubmittingForm] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
 
+  const [quickEntryOpen, setQuickEntryOpen] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  const [activeFolderCount, setActiveFolderCount] = useState(0);
+
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
@@ -77,17 +82,16 @@ export function App() {
 
   const pushToast = useCallback((variant: ToastVariant, title: string, description?: string) => {
     const id = crypto.randomUUID();
-    setToasts((prev) => [...prev.slice(-3), { id, variant, title, description }]);
+    setToasts((prev) => [...prev.slice(-2), { id, variant, title, description }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 5000);
+    }, 4500);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  // Revoke any remaining ObjectURLs on unmount
   useEffect(() => {
     return () => {
       for (const item of slipQueueRef.current) {
@@ -104,7 +108,7 @@ export function App() {
       setSummary(data.summary);
       setTransactions(data.transactions);
     } catch (err) {
-      setTxError(err instanceof Error ? err.message : "โหลดข้อมูลรายการไม่สำเร็จ");
+      setTxError(err instanceof Error ? err.message : "โหลดรายการไม่สำเร็จ");
     } finally {
       setLoadingTx(false);
     }
@@ -114,7 +118,6 @@ export function App() {
     void loadMonthData(month);
   }, [month, loadMonthData]);
 
-  // Pre-warm Fast OCR worker in the background so first slip reads immediately
   useEffect(() => {
     const timer = window.setTimeout(() => {
       prewarmSlipOcr();
@@ -140,13 +143,13 @@ export function App() {
         .filter((file) => isSupportedSlipImage(file))
         .map((file) => normalizeImageFile(file));
       if (images.length === 0) {
-        pushToast("warning", "ไม่พบไฟล์รูปภาพ", "กรุณาเลือกไฟล์รูปสลิป (.png, .jpg, .webp)");
+        pushToast("warning", "ไม่พบไฟล์รูปภาพ");
         return;
       }
 
       setOcrProcessing(true);
-      setOcrPercent(2);
-      setOcrStage("กำลังเริ่มต้น OCR บนเครื่อง...");
+      setOcrPercent(4);
+      setOcrStage("กำลังอ่านสลิป...");
       setDuplicateWarning(null);
 
       const session = createSlipOcrSession();
@@ -155,12 +158,12 @@ export function App() {
       let savedAmountSum = 0;
       let duplicateCount = 0;
       let latestSavedMonth: string | null = null;
-      let totalDurationMs = 0;
+      let lastSavedLabel: string | null = null;
 
       try {
         for (let i = 0; i < images.length; i += 1) {
           const file = images[i];
-          setBatchStatusText(images.length > 1 ? `สลิป ${i + 1} / ${images.length}` : null);
+          setBatchStatusText(images.length > 1 ? `ใบที่ ${i + 1}/${images.length}` : null);
           const previewUrl = URL.createObjectURL(file);
 
           try {
@@ -169,10 +172,8 @@ export function App() {
               setOcrStage(stage);
             });
 
-            totalDurationMs += parsed.durationMs ?? 0;
-
             if (autoSave && parsed.amount !== null && parsed.amount > 0) {
-              setOcrStage("กำลังบันทึกลง D1 อัตโนมัติ...");
+              setOcrStage("กำลังบันทึก...");
               const category = inferCategoryFromSlip(
                 parsed.rawText,
                 parsed.recipientName ?? parsed.suggestedNote
@@ -195,6 +196,7 @@ export function App() {
                 URL.revokeObjectURL(previewUrl);
                 savedCount += 1;
                 savedAmountSum += created.amount;
+                lastSavedLabel = created.note || created.category;
 
                 const txBangkok = new Date(
                   new Date(created.transaction_date).getTime() + 7 * 60 * 60 * 1000
@@ -209,12 +211,6 @@ export function App() {
                   duplicateCount += 1;
                   continue;
                 }
-                // Fall back to manual verification queue if network/server failed
-                pushToast(
-                  "warning",
-                  `บันทึกอัตโนมัติไม่สำเร็จ: ${file.name}`,
-                  saveErr instanceof Error ? saveErr.message : "ส่งเข้าคิวให้ตรวจสอบแทน"
-                );
               }
             }
 
@@ -227,13 +223,9 @@ export function App() {
 
             setSlipQueue((prev) => [...prev, item]);
             queuedCount += 1;
-          } catch (err) {
+          } catch {
             URL.revokeObjectURL(previewUrl);
-            pushToast(
-              "error",
-              `อ่านสลิปไม่สำเร็จ: ${file.name || "รูปภาพ"}`,
-              err instanceof Error ? err.message : "ไม่สามารถประมวลผลภาพนี้ได้"
-            );
+            pushToast("error", `อ่านรูป ${file.name || "นี้"} ไม่ได้`);
           }
         }
 
@@ -245,29 +237,28 @@ export function App() {
           }
         }
 
-        const secs = (totalDurationMs / 1000).toFixed(1);
-        if (savedCount > 0) {
-          const extras: string[] = [];
-          if (duplicateCount > 0) extras.push(`ข้ามซ้ำ ${duplicateCount} ใบ`);
-          if (queuedCount > 0) extras.push(`อ่านยอดไม่ได้ รอตรวจเอง ${queuedCount} ใบ`);
+        if (savedCount === 1 && duplicateCount === 0 && queuedCount === 0) {
           pushToast(
             "success",
-            `บันทึกอัตโนมัติแล้ว ${savedCount} ใบ (${formatBaht(savedAmountSum)} | ${secs} วิ)`,
-            extras.length > 0 ? extras.join(" | ") : "กดไอคอนดินสอในตารางเพื่อแก้หมวดหมู่หรือโน้ตได้ทุกเมื่อ"
+            `บันทึกแล้ว ${formatBaht(savedAmountSum)}`,
+            lastSavedLabel ?? undefined
+          );
+        } else if (savedCount > 0) {
+          const notes: string[] = [];
+          if (duplicateCount > 0) notes.push(`ข้ามซ้ำ ${duplicateCount} ใบ`);
+          if (queuedCount > 0) notes.push(`รอตรวจเอง ${queuedCount} ใบ`);
+          pushToast(
+            "success",
+            `บันทึกแล้ว ${savedCount} ใบ (${formatBaht(savedAmountSum)})`,
+            notes.length > 0 ? notes.join(", ") : undefined
           );
         } else if (duplicateCount > 0 && queuedCount === 0) {
-          pushToast(
-            "warning",
-            `ข้ามสลิปซ้ำทั้งหมด ${duplicateCount} ใบ (${secs} วิ)`,
-            "สลิปเหล่านี้ถูกบันทึกไว้ใน D1 แล้ว"
-          );
+          pushToast("warning", `สลิปซ้ำ ${duplicateCount} ใบ (ข้ามแล้ว)`);
         } else if (queuedCount > 0) {
           pushToast(
             "info",
-            autoSave
-              ? `อ่านยอดเงินไม่พบ ${queuedCount} ใบ (${secs} วิ)`
-              : `อ่านสลิปเสร็จแล้ว ${queuedCount} ใบ (${secs} วิ)`,
-            "กรุณาตรวจสอบหรือกรอกยอดเงินด้านล่างแล้วกดบันทึก"
+            autoSave ? `อ่านยอดไม่ได้ ${queuedCount} ใบ` : `พร้อมบันทึก ${queuedCount} ใบ`,
+            "ตรวจสอบแล้วกดบันทึกด้านล่าง"
           );
         }
       } finally {
@@ -293,16 +284,15 @@ export function App() {
 
     void consumeSharedSlipsFromCache().then((files) => {
       if (files.length > 0) {
-        pushToast("info", `รับสลิปจากการแชร์ ${files.length} ใบ`, "กำลังอ่านข้อความในเครื่อง...");
         void handleFilesSelected(files);
       }
     });
-  }, [handleFilesSelected, pushToast]);
+  }, [handleFilesSelected]);
 
   // Global Ctrl+V clipboard paste listener for slip images
   useEffect(() => {
     const handlePaste = (event: ClipboardEvent) => {
-      if (editingTx || deletingTx || ocrProcessing) return;
+      if (editingTx || deletingTx || quickEntryOpen || foldersOpen || ocrProcessing) return;
       const items = event.clipboardData?.items;
       if (!items) return;
 
@@ -328,7 +318,7 @@ export function App() {
 
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [editingTx, deletingTx, ocrProcessing, handleFilesSelected]);
+  }, [editingTx, deletingTx, quickEntryOpen, foldersOpen, ocrProcessing, handleFilesSelected]);
 
   const activeSlip = slipQueue[0] ?? null;
 
@@ -351,19 +341,19 @@ export function App() {
     setDuplicateWarning(null);
   }, []);
 
-  async function handleCreateTransaction(input: CreateTransactionInput) {
+  async function handleCreateTransaction(input: CreateTransactionInput): Promise<boolean> {
     setSubmittingForm(true);
     setDuplicateWarning(null);
 
     try {
       const created = await createTransaction(input);
-      if (activeSlip) {
+      if (activeSlip && input.slip_hash === activeSlip.parsed.slipHash) {
         removeHeadSlip();
       }
       pushToast(
         "success",
-        "บันทึกรายการเรียบร้อย",
-        `${created.category} ${formatBaht(created.amount)}`
+        `บันทึกแล้ว ${formatBaht(created.amount)}`,
+        created.note || created.category
       );
 
       const txBangkok = new Date(new Date(created.transaction_date).getTime() + 7 * 60 * 60 * 1000);
@@ -376,21 +366,15 @@ export function App() {
       } else {
         await loadMonthData(month);
       }
+      return true;
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 409) {
-          setDuplicateWarning(err.message);
-          pushToast(
-            "warning",
-            "ตรวจพบสลิปซ้ำ",
-            "สลิปนี้มีแฮชตรงกับรายการที่เคยบันทึกไว้แล้วใน D1"
-          );
-          return;
-        }
-        pushToast("error", "บันทึกรายการไม่สำเร็จ", err.message);
-        return;
+      if (err instanceof ApiError && err.status === 409) {
+        setDuplicateWarning("สลิปนี้เคยบันทึกไปแล้ว");
+        pushToast("warning", "สลิปนี้เคยบันทึกไปแล้ว");
+        return false;
       }
-      pushToast("error", "บันทึกรายการไม่สำเร็จ", "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+      pushToast("error", "บันทึกไม่สำเร็จ", err instanceof Error ? err.message : undefined);
+      return false;
     } finally {
       setSubmittingForm(false);
     }
@@ -401,14 +385,10 @@ export function App() {
     try {
       await updateTransaction(id, input);
       setEditingTx(null);
-      pushToast("success", "อัปเดตรายการเรียบร้อย");
+      pushToast("success", "บันทึกการแก้ไขแล้ว");
       await loadMonthData(month);
     } catch (err) {
-      pushToast(
-        "error",
-        "แก้ไขรายการไม่สำเร็จ",
-        err instanceof Error ? err.message : "เกิดข้อผิดพลาด"
-      );
+      pushToast("error", "แก้ไขไม่สำเร็จ", err instanceof Error ? err.message : undefined);
     } finally {
       setSavingEdit(false);
     }
@@ -419,88 +399,92 @@ export function App() {
     try {
       await deleteTransaction(id);
       setDeletingTx(null);
-      pushToast("success", "ลบรายการเรียบร้อย");
+      pushToast("success", "ลบรายการแล้ว");
       await loadMonthData(month);
     } catch (err) {
-      pushToast("error", "ลบรายการไม่สำเร็จ", err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+      pushToast("error", "ลบไม่สำเร็จ", err instanceof Error ? err.message : undefined);
     } finally {
       setConfirmingDelete(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5] text-[#141413]">
-      <header className="border-b border-[#141413] bg-[#FFFFFF]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="font-mono text-base font-bold tracking-tight text-[#141413]">
-                SlipLedger
-              </h1>
-              <span className="inline-flex items-center gap-1 border border-[#166534]/35 bg-[#ECFDF3] px-2 py-0.5 text-[11px] font-medium text-[#14532D]">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                OCR ในเครื่อง 100%
-              </span>
-            </div>
-            <p className="text-xs text-[#57564F]">บันทึกรายรับรายจ่ายส่วนตัวบน Cloudflare D1</p>
+    <div className="min-h-screen bg-[#F6F6F3] text-[#181816]">
+      <header className="sticky top-0 z-30 border-b border-[#E4E4DE] bg-[#FFFFFF]/95 backdrop-blur-xs">
+        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-2 px-4">
+          <h1 className="text-base font-bold tracking-tight text-[#181816]">SlipLedger</h1>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setFoldersOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#181816] transition-colors hover:bg-[#F6F6F3]"
+            >
+              <FolderSync className="h-4 w-4 text-[#66655E]" aria-hidden="true" />
+              <span>โฟลเดอร์</span>
+              {activeFolderCount > 0 && (
+                <span
+                  aria-label={`กำลังเฝ้าดู ${activeFolderCount} โฟลเดอร์`}
+                  className="h-2 w-2 rounded-full bg-[#166534]"
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setQuickEntryOpen(true)}
+              className="inline-flex h-10 items-center gap-1 rounded-lg bg-[#181816] px-3 text-xs font-semibold text-[#FFFFFF] transition-colors hover:bg-[#2E2E2A]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>จดเอง</span>
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-5 pb-16">
-        {/* Month navigation + Summary strip */}
-        <section aria-label="สรุปยอดประจำเดือน" className="border border-[#141413] bg-[#FFFFFF]">
-          <div className="flex items-center justify-between border-b border-[#D8D8D2] px-3 py-2">
+      <main className="mx-auto max-w-3xl space-y-4 px-4 py-5 pb-16">
+        {/* Month bar + clean 3-metric summary */}
+        <section aria-label="สรุปยอดเดือนนี้" className="rounded-xl border border-[#E4E4DE] bg-[#FFFFFF]">
+          <div className="flex items-center justify-between border-b border-[#EFEFEB] px-2 py-1.5">
             <button
               type="button"
               onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
               aria-label="เดือนก่อนหน้า"
-              className="flex h-11 w-11 items-center justify-center text-[#141413] hover:bg-[#EFEFEA]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816]"
             >
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </button>
 
-            <div className="flex items-center gap-2 text-center">
-              <span className="text-base font-bold text-[#141413]">{formatMonthLabel(month)}</span>
-              <input
-                type="month"
-                aria-label="เลือกเดือน"
-                value={month}
-                onChange={(e) => {
-                  if (e.target.value) setMonth(e.target.value);
-                }}
-                className="h-9 rounded-sm border border-[#D8D8D2] bg-[#F7F7F5] px-2 font-mono text-xs text-[#57564F]"
-              />
-            </div>
+            <span className="text-sm font-semibold text-[#181816]">{formatMonthLabel(month)}</span>
 
             <button
               type="button"
               onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
               aria-label="เดือนถัดไป"
-              className="flex h-11 w-11 items-center justify-center text-[#141413] hover:bg-[#EFEFEA]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816]"
             >
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="grid divide-y divide-[#D8D8D2] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            <div className="px-4 py-4">
-              <p className="text-xs font-medium text-[#57564F]">รายรับรวม</p>
-              <p className="mt-1 font-mono text-xl font-bold text-[#15803D]">
-                {formatBaht(summary.income)}
-              </p>
-            </div>
-            <div className="px-4 py-4">
-              <p className="text-xs font-medium text-[#57564F]">รายจ่ายรวม</p>
-              <p className="mt-1 font-mono text-xl font-bold text-[#B91C1C]">
+          <div className="grid grid-cols-3 divide-x divide-[#EFEFEB]">
+            <div className="px-3 py-3.5 sm:px-5 sm:py-4">
+              <p className="text-xs text-[#66655E]">จ่ายไป</p>
+              <p className="mt-1 font-mono text-base font-bold text-[#B91C1C] sm:text-xl">
                 {formatBaht(summary.expense)}
               </p>
             </div>
-            <div className="bg-[#F7F7F5] px-4 py-4">
-              <p className="text-xs font-medium text-[#57564F]">คงเหลือสุทธิ</p>
+            <div className="px-3 py-3.5 sm:px-5 sm:py-4">
+              <p className="text-xs text-[#66655E]">รายรับ</p>
+              <p className="mt-1 font-mono text-base font-bold text-[#15803D] sm:text-xl">
+                {formatBaht(summary.income)}
+              </p>
+            </div>
+            <div className="px-3 py-3.5 sm:px-5 sm:py-4">
+              <p className="text-xs text-[#66655E]">คงเหลือ</p>
               <p
-                className={`mt-1 font-mono text-xl font-bold ${
-                  summary.balance < 0 ? "text-[#B91C1C]" : "text-[#141413]"
+                className={`mt-1 font-mono text-base font-bold sm:text-xl ${
+                  summary.balance < 0 ? "text-[#B91C1C]" : "text-[#181816]"
                 }`}
               >
                 {summary.balance < 0
@@ -511,38 +495,29 @@ export function App() {
           </div>
         </section>
 
-        {/* Slip Dropzone & OCR Progress */}
+        {/* Primary 1-tap Slip Action */}
         <SlipDropzone
           isProcessing={ocrProcessing}
           progressPercent={ocrPercent}
           progressStage={ocrStage}
           batchStatusText={batchStatusText}
-          autoSave={autoSave}
-          onToggleAutoSave={toggleAutoSave}
           onFilesSelected={handleFilesSelected}
         />
 
-        {/* Configured Slip Folder Watcher */}
-        <FolderWatcherPanel
-          ocrProcessing={ocrProcessing}
-          onNewSlipsDetected={(files) => {
-            void handleFilesSelected(files);
-          }}
-          onNotify={pushToast}
-        />
+        {/* Verification Form appears ONLY when a slip needs manual input */}
+        {activeSlip && (
+          <VerificationForm
+            activeSlip={activeSlip}
+            queueCount={slipQueue.length}
+            submitting={submittingForm}
+            duplicateWarning={duplicateWarning}
+            onSubmit={handleCreateTransaction}
+            onSkipSlip={removeHeadSlip}
+            onClearAllSlips={clearAllSlips}
+          />
+        )}
 
-        {/* Human-in-the-loop Verification / Manual Entry Form */}
-        <VerificationForm
-          activeSlip={activeSlip}
-          queueCount={slipQueue.length}
-          submitting={submittingForm}
-          duplicateWarning={duplicateWarning}
-          onSubmit={handleCreateTransaction}
-          onSkipSlip={removeHeadSlip}
-          onClearAllSlips={clearAllSlips}
-        />
-
-        {/* Sharp Ledger Table */}
+        {/* Sharp Ledger Table — visible immediately above the fold */}
         <TransactionTable
           transactions={transactions}
           loading={loadingTx}
@@ -552,6 +527,26 @@ export function App() {
           onDelete={(tx) => setDeletingTx(tx)}
         />
       </main>
+
+      <QuickEntryModal
+        open={quickEntryOpen}
+        submitting={submittingForm}
+        onClose={() => setQuickEntryOpen(false)}
+        onSubmit={handleCreateTransaction}
+      />
+
+      <FolderWatcherPanel
+        open={foldersOpen}
+        onClose={() => setFoldersOpen(false)}
+        ocrProcessing={ocrProcessing}
+        autoSave={autoSave}
+        onToggleAutoSave={toggleAutoSave}
+        onActiveCountChange={setActiveFolderCount}
+        onNewSlipsDetected={(files) => {
+          void handleFilesSelected(files);
+        }}
+        onNotify={pushToast}
+      />
 
       <EditTransactionModal
         transaction={editingTx}
