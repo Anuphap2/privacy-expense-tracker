@@ -9,6 +9,12 @@ const THAI_MONTH_FORMAT = new Intl.DateTimeFormat("th-TH", {
   timeZone: "Asia/Bangkok",
 });
 
+const THAI_SHORT_MONTH_FORMAT = new Intl.DateTimeFormat("th-TH", {
+  month: "short",
+  year: "2-digit",
+  timeZone: "Asia/Bangkok",
+});
+
 const THAI_DATE_TIME_FORMAT = new Intl.DateTimeFormat("th-TH", {
   day: "2-digit",
   month: "short",
@@ -46,6 +52,15 @@ export function formatMonthLabel(monthValue: string): string {
     return monthValue;
   }
   return THAI_MONTH_FORMAT.format(date);
+}
+
+export function formatShortMonthLabel(monthValue: string): string {
+  const [yearStr, monthStr] = monthValue.split("-");
+  const date = new Date(`${yearStr}-${monthStr}-15T12:00:00+07:00`);
+  if (Number.isNaN(date.getTime())) {
+    return monthValue;
+  }
+  return THAI_SHORT_MONTH_FORMAT.format(date);
 }
 
 export function formatTransactionDate(isoString: string): string {

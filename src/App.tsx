@@ -79,6 +79,12 @@ export function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const slipQueueRef = useRef<QueuedSlipItem[]>([]);
   slipQueueRef.current = slipQueue;
+  const ocrCancelRef = useRef(false);
+
+  const handleCancelOcr = useCallback(() => {
+    ocrCancelRef.current = true;
+    setOcrStage("กำลังหยุด...");
+  }, []);
 
   const pushToast = useCallback((variant: ToastVariant, title: string, description?: string) => {
     const id = crypto.randomUUID();
@@ -147,6 +153,7 @@ export function App() {
         return;
       }
 
+      ocrCancelRef.current = false;
       setOcrProcessing(true);
       setOcrPercent(4);
       setOcrStage("กำลังอ่านสลิป...");
@@ -158,10 +165,16 @@ export function App() {
       let savedAmountSum = 0;
       let duplicateCount = 0;
       let latestSavedMonth: string | null = null;
+      let latestSavedMs = -Infinity;
       let lastSavedLabel: string | null = null;
+      let wasCancelled = false;
 
       try {
         for (let i = 0; i < images.length; i += 1) {
+          if (ocrCancelRef.current) {
+            wasCancelled = true;
+            break;
+          }
           const file = images[i];
           setBatchStatusText(images.length > 1 ? `ใบที่ ${i + 1}/${images.length}` : null);
           const previewUrl = URL.createObjectURL(file);
@@ -198,12 +211,14 @@ export function App() {
                 savedAmountSum += created.amount;
                 lastSavedLabel = created.note || created.category;
 
-                const txBangkok = new Date(
-                  new Date(created.transaction_date).getTime() + 7 * 60 * 60 * 1000
-                );
-                latestSavedMonth = `${txBangkok.getUTCFullYear()}-${String(
-                  txBangkok.getUTCMonth() + 1
-                ).padStart(2, "0")}`;
+                const createdMs = new Date(created.transaction_date).getTime();
+                if (createdMs >= latestSavedMs) {
+                  latestSavedMs = createdMs;
+                  const txBangkok = new Date(createdMs + 7 * 60 * 60 * 1000);
+                  latestSavedMonth = `${txBangkok.getUTCFullYear()}-${String(
+                    txBangkok.getUTCMonth() + 1
+                  ).padStart(2, "0")}`;
+                }
                 continue;
               } catch (saveErr) {
                 if (saveErr instanceof ApiError && saveErr.status === 409) {
@@ -237,7 +252,14 @@ export function App() {
           }
         }
 
-        if (savedCount === 1 && duplicateCount === 0 && queuedCount === 0) {
+        if (wasCancelled) {
+          pushToast(
+            "info",
+            savedCount > 0
+              ? `หยุดอ่านแล้ว (บันทึกไปแล้ว ${savedCount} ใบ)`
+              : "หยุดการอ่านสลิปแล้ว"
+          );
+        } else if (savedCount === 1 && duplicateCount === 0 && queuedCount === 0) {
           pushToast(
             "success",
             `บันทึกแล้ว ${formatBaht(savedAmountSum)}`,
@@ -501,6 +523,8 @@ export function App() {
           progressPercent={ocrPercent}
           progressStage={ocrStage}
           batchStatusText={batchStatusText}
+          canCancel={ocrProcessing && batchStatusText !== null}
+          onCancel={handleCancelOcr}
           onFilesSelected={handleFilesSelected}
         />
 

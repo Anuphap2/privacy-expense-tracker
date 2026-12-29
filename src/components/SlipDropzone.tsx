@@ -7,6 +7,8 @@ interface SlipDropzoneProps {
   progressPercent: number;
   progressStage: string;
   batchStatusText: string | null;
+  canCancel?: boolean;
+  onCancel?: () => void;
   onFilesSelected: (files: File[]) => void;
 }
 
@@ -15,6 +17,8 @@ export function SlipDropzone({
   progressPercent,
   progressStage,
   batchStatusText,
+  canCancel = false,
+  onCancel,
   onFilesSelected,
 }: SlipDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -75,9 +79,20 @@ export function SlipDropzone({
               <Loader2 className="h-4 w-4 animate-spin text-[#166534]" aria-hidden="true" />
               {batchStatusText ? `${batchStatusText} (${progressStage})` : progressStage}
             </span>
-            <span className="font-mono text-xs font-semibold text-[#166534]">
-              {progressPercent}%
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-xs font-semibold text-[#166534]">
+                {progressPercent}%
+              </span>
+              {canCancel && onCancel && (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  className="inline-flex h-8 items-center rounded-md border border-[#F5C2C7] bg-[#FDF2F2] px-2.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
+                >
+                  หยุด
+                </button>
+              )}
+            </div>
           </div>
           <div
             role="progressbar"

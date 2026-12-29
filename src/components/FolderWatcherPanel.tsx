@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   CalendarClock,
+  ChevronLeft,
+  ChevronRight,
   FolderOpen,
   FolderPlus,
   LockOpen,
@@ -14,6 +16,7 @@ import {
   listImageEntriesFast,
   loadWatchedFolders,
   MAX_BATCH_OCR_FILES,
+  MAX_MONTH_IMPORT_FILES,
   pickSlipFolder,
   pickSlipsFromDirectoryByMode,
   queryFolderPermission,
@@ -30,6 +33,12 @@ import {
   type FolderScanProgress,
   type WatchedFolderRecord,
 } from "../lib/folderWatcher";
+import {
+  formatMonthLabel,
+  formatShortMonthLabel,
+  getCurrentMonthValue,
+  shiftMonthValue,
+} from "../lib/format";
 import { Modal } from "./Modal";
 import type { ToastVariant } from "./ToastContainer";
 
@@ -63,7 +72,13 @@ export function FolderWatcherPanel({
   const [scanningId, setScanningId] = useState<string | null>(null);
   const [scanProgress, setScanProgress] = useState<FolderScanProgress | null>(null);
   const [busyPicking, setBusyPicking] = useState(false);
-  const [importMode, setImportMode] = useState<FolderImportMode>("today");
+  const [importMode, setImportMode] = useState<FolderImportMode>("sinceMonth");
+  const [sinceMonth, setSinceMonth] = useState<string>(() => getCurrentMonthValue());
+
+  const currentMonth = getCurrentMonthValue();
+  const prevMonth = shiftMonthValue(currentMonth, -1);
+  const threeMonthsAgo = shiftMonthValue(currentMonth, -2);
+  const shortSinceLabel = formatShortMonthLabel(sinceMonth);
 
   const fallbackInputRef = useRef<HTMLInputElement | null>(null);
   const foldersRef = useRef<WatchedFolderRecord[]>([]);
@@ -228,6 +243,7 @@ export function FolderWatcherPanel({
       let allPaths: string[] = [];
       let selectedFiles: File[] = [];
       let totalImages = 0;
+      let truncatedCount = 0;
 
       if (importMode === "newOnly") {
         setScanProgress({ phase: "listing", processed: 0, total: 0 });
@@ -235,12 +251,16 @@ export function FolderWatcherPanel({
         allPaths = entries.map((entry) => entry.relativePath);
         totalImages = entries.length;
       } else {
-        const result = await pickSlipsFromDirectoryByMode(handle, importMode, (progress) =>
-          setScanProgress(progress)
+        const result = await pickSlipsFromDirectoryByMode(
+          handle,
+          importMode,
+          (progress) => setScanProgress(progress),
+          importMode === "sinceMonth" ? { sinceMonth } : undefined
         );
         allPaths = result.allPaths;
         selectedFiles = result.files;
         totalImages = result.totalImages;
+        truncatedCount = result.truncatedCount;
       }
 
       const record: WatchedFolderRecord = {
@@ -250,6 +270,7 @@ export function FolderWatcherPanel({
         handle,
         autoWatch: true,
         autoOcr: true,
+        sinceMonth: importMode === "sinceMonth" ? sinceMonth : undefined,
         seenPaths: allPaths,
         lastScanAt: nowIso,
         lastKnownCount: totalImages,
@@ -261,11 +282,21 @@ export function FolderWatcherPanel({
       setPermissions((prev) => ({ ...prev, [record.id]: "granted" }));
 
       if (selectedFiles.length > 0) {
-        onNotify("success", `เริ่มเฝ้าดู ${label} แล้ว`, `กำลังอ่าน ${selectedFiles.length} รูป`);
+        const rangeText =
+          importMode === "sinceMonth"
+            ? `ตั้งแต่ ${shortSinceLabel} (${selectedFiles.length} รูป${truncatedCount > 0 ? `, จำกัดรอบละ ${MAX_MONTH_IMPORT_FILES} รูป` : ""})`
+            : `กำลังอ่าน ${selectedFiles.length} รูป`;
+        onNotify("success", `เริ่มเฝ้าดู ${label} แล้ว`, rangeText);
         onNewSlipsDetected(selectedFiles, label);
         onClose();
       } else if (importMode === "newOnly") {
         onNotify("success", `เริ่มเฝ้าดู ${label} แล้ว`, "มีรูปใหม่เข้ามาจะอ่านให้อัตโนมัติ");
+      } else if (importMode === "sinceMonth") {
+        onNotify(
+          "info",
+          `เพิ่ม ${label} แล้ว`,
+          `ไม่พบสลิปตั้งแต่ ${shortSinceLabel} แต่เริ่มเฝ้าดูรูปใหม่ให้แล้ว`
+        );
       } else {
         onNotify("info", `เพิ่ม ${label} แล้ว`, "วันนี้ยังไม่มีสลิปใหม่ แต่เริ่มเฝ้าดูให้แล้ว");
       }
@@ -292,7 +323,7 @@ export function FolderWatcherPanel({
     setFolders((prev) => prev.map((item) => (item.id === folder.id ? updated : item)));
   }
 
-  async function handlePullToday(folder: WatchedFolderRecord) {
+  async function handlePullRange(folder: WatchedFolderRecord) {
     const perm = await queryFolderPermission(folder.handle);
     if (perm !== "granted") {
       const granted = await requestFolderPermission(folder.handle);
@@ -300,20 +331,36 @@ export function FolderWatcherPanel({
       if (!granted) return;
     }
 
+    const pullMode = importMode === "today" ? "today" : "sinceMonth";
     setBusyPicking(true);
     setScanProgress({ phase: "listing", processed: 0, total: 0 });
     try {
-      const { files } = await pickSlipsFromDirectoryByMode(folder.handle, "today", (p) =>
-        setScanProgress(p)
+      const { files, truncatedCount } = await pickSlipsFromDirectoryByMode(
+        folder.handle,
+        pullMode,
+        (p) => setScanProgress(p),
+        pullMode === "sinceMonth" ? { sinceMonth } : undefined
       );
       if (files.length === 0) {
-        onNotify("info", `วันนี้ยังไม่มีสลิปใน ${folder.label}`);
+        onNotify(
+          "info",
+          pullMode === "today"
+            ? `วันนี้ยังไม่มีสลิปใน ${folder.label}`
+            : `ไม่พบสลิปตั้งแต่ ${shortSinceLabel} ใน ${folder.label}`
+        );
         return;
+      }
+      if (truncatedCount > 0) {
+        onNotify(
+          "info",
+          `กำลังอ่าน ${files.length} รูปจาก ${folder.label}`,
+          `จำกัดรอบละ ${pullMode === "sinceMonth" ? MAX_MONTH_IMPORT_FILES : MAX_BATCH_OCR_FILES} รูป`
+        );
       }
       onNewSlipsDetected(files, folder.label);
       onClose();
     } catch (err) {
-      onNotify("error", "ดึงสลิปวันนี้ไม่สำเร็จ", err instanceof Error ? err.message : undefined);
+      onNotify("error", "ดึงสลิปไม่สำเร็จ", err instanceof Error ? err.message : undefined);
     } finally {
       setBusyPicking(false);
       setScanProgress(null);
@@ -343,18 +390,25 @@ export function FolderWatcherPanel({
     const { selectedFiles, truncatedCount } = selectFromFallbackDirectory(
       files,
       rootName,
-      importMode
+      importMode,
+      importMode === "sinceMonth" ? { sinceMonth } : undefined
     );
 
     if (selectedFiles.length === 0) {
-      onNotify("info", `ยังไม่พบสลิปใหม่ใน ${rootName}`);
+      onNotify(
+        "info",
+        importMode === "sinceMonth"
+          ? `ไม่พบสลิปตั้งแต่ ${shortSinceLabel} ใน ${rootName}`
+          : `ยังไม่พบสลิปใหม่ใน ${rootName}`
+      );
       return;
     }
 
+    const cap = importMode === "sinceMonth" ? MAX_MONTH_IMPORT_FILES : MAX_BATCH_OCR_FILES;
     onNotify(
       "success",
       `กำลังอ่าน ${selectedFiles.length} รูปจาก ${rootName}`,
-      truncatedCount > 0 ? `จำกัดรอบละ ${MAX_BATCH_OCR_FILES} รูป` : undefined
+      truncatedCount > 0 ? `จำกัดรอบละ ${cap} รูป` : undefined
     );
     onNewSlipsDetected(selectedFiles, rootName);
     onClose();
@@ -387,33 +441,116 @@ export function FolderWatcherPanel({
           </button>
         </div>
 
-        {/* Add folder */}
+        {/* Add folder & start range */}
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#F6F6F3] p-1" role="group" aria-label="โหมดเลือกโฟลเดอร์">
-            <button
-              type="button"
-              onClick={() => setImportMode("today")}
-              aria-pressed={importMode === "today"}
-              className={`h-9 rounded-md text-xs font-semibold transition-colors ${
-                importMode === "today"
-                  ? "bg-[#FFFFFF] text-[#181816] shadow-xs"
-                  : "text-[#66655E] hover:text-[#181816]"
-              }`}
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-[#66655E]">เริ่มอ่านสลิปตั้งแต่</p>
+            <div
+              className="grid grid-cols-3 gap-1 rounded-lg bg-[#F6F6F3] p-1"
+              role="group"
+              aria-label="ช่วงเวลาเริ่มอ่านสลิป"
             >
-              ดึงสลิปวันนี้ + รอรูปใหม่
-            </button>
-            <button
-              type="button"
-              onClick={() => setImportMode("newOnly")}
-              aria-pressed={importMode === "newOnly"}
-              className={`h-9 rounded-md text-xs font-semibold transition-colors ${
-                importMode === "newOnly"
-                  ? "bg-[#FFFFFF] text-[#181816] shadow-xs"
-                  : "text-[#66655E] hover:text-[#181816]"
-              }`}
-            >
-              รอจับรูปใหม่เท่านั้น
-            </button>
+              <button
+                type="button"
+                onClick={() => setImportMode("sinceMonth")}
+                aria-pressed={importMode === "sinceMonth"}
+                className={`h-10 rounded-md text-xs font-semibold transition-colors ${
+                  importMode === "sinceMonth"
+                    ? "bg-[#FFFFFF] text-[#181816] shadow-xs"
+                    : "text-[#66655E] hover:text-[#181816]"
+                }`}
+              >
+                เลือกเดือน
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportMode("today")}
+                aria-pressed={importMode === "today"}
+                className={`h-10 rounded-md text-xs font-semibold transition-colors ${
+                  importMode === "today"
+                    ? "bg-[#FFFFFF] text-[#181816] shadow-xs"
+                    : "text-[#66655E] hover:text-[#181816]"
+                }`}
+              >
+                วันนี้
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportMode("newOnly")}
+                aria-pressed={importMode === "newOnly"}
+                className={`h-10 rounded-md text-xs font-semibold transition-colors ${
+                  importMode === "newOnly"
+                    ? "bg-[#FFFFFF] text-[#181816] shadow-xs"
+                    : "text-[#66655E] hover:text-[#181816]"
+                }`}
+              >
+                เฉพาะรูปใหม่
+              </button>
+            </div>
+
+            {importMode === "sinceMonth" && (
+              <div className="rounded-lg border border-[#E4E4DE] bg-[#FFFFFF]">
+                <div className="flex items-center justify-between px-1.5 py-1">
+                  <button
+                    type="button"
+                    onClick={() => setSinceMonth((prev) => shiftMonthValue(prev, -1))}
+                    aria-label="ย้อนไปเดือนก่อนหน้า"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816]"
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <span className="text-sm font-semibold text-[#181816]">
+                    ตั้งแต่ {formatMonthLabel(sinceMonth)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={sinceMonth >= currentMonth}
+                    onClick={() =>
+                      setSinceMonth((prev) =>
+                        prev < currentMonth ? shiftMonthValue(prev, 1) : prev
+                      )
+                    }
+                    aria-label="เลื่อนไปเดือนถัดไป"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816] disabled:opacity-30"
+                  >
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1 border-t border-[#EFEFEB] p-1.5">
+                  {[
+                    { label: "เดือนนี้", value: currentMonth },
+                    { label: "เดือนที่แล้ว", value: prevMonth },
+                    { label: "3 เดือนนี้", value: threeMonthsAgo },
+                  ].map((preset) => {
+                    const active = sinceMonth === preset.value;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setSinceMonth(preset.value)}
+                        aria-pressed={active}
+                        className={`h-9 rounded-md text-xs font-medium transition-colors ${
+                          active
+                            ? "bg-[#EDF7F0] font-semibold text-[#166534]"
+                            : "text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816]"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <p className="text-xs text-[#66655E]">
+              {importMode === "sinceMonth"
+                ? `ข้ามรูปเก่าก่อน ${shortSinceLabel} ให้ทันที ไม่ต้องเสียเวลาอ่านทั้งโฟลเดอร์`
+                : importMode === "today"
+                  ? "อ่านเฉพาะสลิปที่บันทึกวันนี้ แล้วเฝ้าดูรูปใหม่ต่อให้อัตโนมัติ"
+                  : "ข้ามรูปเก่าทั้งหมด รออ่านเฉพาะสลิปใหม่ที่เข้ามาหลังจากนี้"}
+            </p>
           </div>
 
           {fsApiSupported ? (
@@ -424,7 +561,13 @@ export function FolderWatcherPanel({
               className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#166534] px-4 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#14532D] disabled:opacity-50"
             >
               <FolderPlus className="h-4 w-4" aria-hidden="true" />
-              {busyPicking ? "กำลังสแกนโฟลเดอร์..." : "เลือกโฟลเดอร์สลิป (เช่น Krungthai NEXT)"}
+              {busyPicking
+                ? "กำลังสแกนโฟลเดอร์..."
+                : importMode === "sinceMonth"
+                  ? `เลือกโฟลเดอร์ (ตั้งแต่ ${shortSinceLabel})`
+                  : importMode === "today"
+                    ? "เลือกโฟลเดอร์ (อ่านสลิปวันนี้)"
+                    : "เลือกโฟลเดอร์ (รอจับรูปใหม่)"}
             </button>
           ) : (
             <>
@@ -443,7 +586,9 @@ export function FolderWatcherPanel({
                 className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#166534] px-4 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#14532D] disabled:opacity-50"
               >
                 <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                เลือกโฟลเดอร์สลิป
+                {importMode === "sinceMonth"
+                  ? `เลือกโฟลเดอร์ (ตั้งแต่ ${shortSinceLabel})`
+                  : "เลือกโฟลเดอร์สลิป"}
               </button>
               <p className="text-xs leading-relaxed text-[#66655E]">
                 บนมือถือแนะนำติดตั้งแอพลงหน้าจอโฮม แล้วกดแชร์สลิปจากแอพธนาคารส่งเข้า SlipLedger ได้เลย
@@ -494,12 +639,16 @@ export function FolderWatcherPanel({
                           <button
                             type="button"
                             disabled={ocrProcessing || busyPicking}
-                            onClick={() => void handlePullToday(folder)}
-                            aria-label={`ดึงสลิปวันนี้จาก ${folder.label}`}
+                            onClick={() => void handlePullRange(folder)}
+                            aria-label={
+                              importMode === "today"
+                                ? `ดึงสลิปวันนี้จาก ${folder.label}`
+                                : `ดึงสลิปตั้งแต่ ${shortSinceLabel} จาก ${folder.label}`
+                            }
                             className="inline-flex h-10 items-center gap-1 rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#181816] hover:bg-[#F6F6F3] disabled:opacity-50"
                           >
                             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                            วันนี้
+                            {importMode === "today" ? "วันนี้" : `ตั้งแต่ ${shortSinceLabel}`}
                           </button>
                           <button
                             type="button"

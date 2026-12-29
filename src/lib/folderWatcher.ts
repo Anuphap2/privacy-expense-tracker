@@ -23,9 +23,10 @@ const FAST_TAIL_SAMPLE_SIZE = 80;
 const MIN_EPOCH_MS = Date.UTC(2015, 0, 1);
 const MAX_EPOCH_MS = Date.UTC(2035, 0, 1);
 export const MAX_BATCH_OCR_FILES = 20;
+export const MAX_MONTH_IMPORT_FILES = 200;
 
 export type FolderPermissionState = "granted" | "prompt" | "denied";
-export type FolderImportMode = "newOnly" | "today" | "latest5";
+export type FolderImportMode = "sinceMonth" | "today" | "newOnly" | "latest5";
 
 export interface ExtendedDirectoryHandle extends FileSystemDirectoryHandle {
   queryPermission?: (descriptor?: { mode?: "read" | "readwrite" }) => Promise<FolderPermissionState>;
@@ -61,6 +62,7 @@ export interface WatchedFolderRecord {
   handle: ExtendedDirectoryHandle;
   autoWatch: boolean;
   autoOcr: boolean;
+  sinceMonth?: string;
   seenPaths?: string[];
   seenKeys?: string[];
   lastScanAt: string | null;
@@ -218,6 +220,23 @@ export function getStartOfTodayBangkokMs(now: Date = new Date()): number {
     0
   );
   return midnightBangkokUtc - bangkokOffsetMs;
+}
+
+export function getStartOfMonthBangkokMs(monthValue?: string, now: Date = new Date()): number {
+  const bangkokOffsetMs = 7 * 60 * 60 * 1000;
+  if (monthValue && /^\d{4}-\d{2}$/.test(monthValue)) {
+    const [yearStr, monthStr] = monthValue.split("-");
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    if (year >= 2000 && year <= 2100 && month >= 1 && month <= 12) {
+      return Date.UTC(year, month - 1, 1, 0, 0, 0, 0) - bangkokOffsetMs;
+    }
+  }
+  const bangkokNow = new Date(now.getTime() + bangkokOffsetMs);
+  return (
+    Date.UTC(bangkokNow.getUTCFullYear(), bangkokNow.getUTCMonth(), 1, 0, 0, 0, 0) -
+    bangkokOffsetMs
+  );
 }
 
 export function getKnownPathSet(record: Pick<WatchedFolderRecord, "seenPaths" | "seenKeys">): Set<string> {
@@ -436,7 +455,8 @@ async function readFilesInParallelBatches(
  */
 function selectFastCandidates(
   entries: DirectoryEntryRef[],
-  mode: "today" | "latest5" | "latest1"
+  mode: "sinceMonth" | "today" | "latest5" | "latest1",
+  options?: { sinceMs?: number; maxFiles?: number }
 ): { candidates: DirectoryEntryRef[]; strategy: "filename_date" | "tail_sample" | "full_small" } {
   if (entries.length <= 120) {
     return { candidates: entries, strategy: "full_small" };
@@ -447,6 +467,19 @@ function selectFastCandidates(
 
   if (withTs.length >= entries.length * 0.4) {
     withTs.sort((a, b) => (b.filenameTimestampMs ?? 0) - (a.filenameTimestampMs ?? 0));
+
+    if (mode === "sinceMonth") {
+      const sinceMs = options?.sinceMs ?? getStartOfMonthBangkokMs();
+      const maxFiles = options?.maxFiles ?? MAX_MONTH_IMPORT_FILES;
+      // 14-hour margin covers UTC vs Bangkok (+07:00) filename differences; exact OS lastModified checked on candidates only
+      const marginStart = sinceMs - 14 * 60 * 60 * 1000;
+      const monthNamed = withTs.filter((e) => (e.filenameTimestampMs ?? 0) >= marginStart);
+      const extraUnparsed = withoutTs.slice(-20);
+      return {
+        candidates: [...monthNamed.slice(0, maxFiles + 40), ...extraUnparsed],
+        strategy: "filename_date",
+      };
+    }
 
     if (mode === "today") {
       // 14-hour margin covers UTC vs Bangkok (+07:00) filename differences; exact OS lastModified checked on candidates only
@@ -467,8 +500,12 @@ function selectFastCandidates(
     };
   }
 
-  // Non-timestamped large folder: union of last 40 in iteration order + top 40 natural-sorted descending (max 80 getFile calls!)
-  const half = Math.floor(FAST_TAIL_SAMPLE_SIZE / 2);
+  // Non-timestamped large folder: union of tail in iteration order + top natural-sorted descending
+  const sampleBudget =
+    mode === "sinceMonth"
+      ? Math.min(entries.length, Math.max(FAST_TAIL_SAMPLE_SIZE, options?.maxFiles ?? MAX_MONTH_IMPORT_FILES))
+      : FAST_TAIL_SAMPLE_SIZE;
+  const half = Math.floor(sampleBudget / 2);
   const byPath = new Map<string, DirectoryEntryRef>();
 
   for (const item of entries.slice(-half)) {
@@ -546,8 +583,9 @@ export async function scanFolderForNewImages(
  */
 export async function pickSlipsFromDirectoryByMode(
   handle: ExtendedDirectoryHandle,
-  mode: "today" | "latest5" | "latest1",
-  onProgress?: (progress: FolderScanProgress) => void
+  mode: "sinceMonth" | "today" | "latest5" | "latest1",
+  onProgress?: (progress: FolderScanProgress) => void,
+  options?: { sinceMonth?: string; maxFiles?: number }
 ): Promise<{
   files: File[];
   allPaths: string[];
@@ -571,18 +609,23 @@ export async function pickSlipsFromDirectoryByMode(
     };
   }
 
-  const { candidates } = selectFastCandidates(entries, mode);
+  const sinceMs = mode === "sinceMonth" ? getStartOfMonthBangkokMs(options?.sinceMonth) : undefined;
+  const maxFiles =
+    options?.maxFiles ?? (mode === "sinceMonth" ? MAX_MONTH_IMPORT_FILES : MAX_BATCH_OCR_FILES);
+  const { candidates } = selectFastCandidates(entries, mode, { sinceMs, maxFiles });
   const loaded = await readFilesInParallelBatches(candidates, onProgress);
 
   let filtered = loaded;
-  if (mode === "today") {
+  if (mode === "sinceMonth" && sinceMs !== undefined) {
+    filtered = loaded.filter((item) => item.file.lastModified >= sinceMs);
+  } else if (mode === "today") {
     const startOfToday = getStartOfTodayBangkokMs();
     filtered = loaded.filter((item) => item.file.lastModified >= startOfToday);
   }
 
   filtered.sort((a, b) => b.file.lastModified - a.file.lastModified);
 
-  const limit = mode === "latest1" ? 1 : mode === "latest5" ? 5 : MAX_BATCH_OCR_FILES;
+  const limit = mode === "latest1" ? 1 : mode === "latest5" ? 5 : maxFiles;
   const truncatedCount = Math.max(0, filtered.length - limit);
   const selected = filtered
     .slice(0, limit)
@@ -676,7 +719,8 @@ interface FallbackWatermarkEntry {
 export function selectFromFallbackDirectory(
   rawFiles: File[],
   folderKey: string,
-  mode: FolderImportMode
+  mode: FolderImportMode,
+  options?: { sinceMonth?: string; maxFiles?: number }
 ): { selectedFiles: File[]; totalImages: number; truncatedCount: number } {
   const imageFiles = rawFiles.filter((file) => file.size > 0 && isSupportedSlipImage(file));
   const totalImages = imageFiles.length;
@@ -700,9 +744,13 @@ export function selectFromFallbackDirectory(
   }
 
   let candidates: File[] = [];
-  let limit = MAX_BATCH_OCR_FILES;
+  let limit = options?.maxFiles ?? MAX_BATCH_OCR_FILES;
 
-  if (mode === "today") {
+  if (mode === "sinceMonth") {
+    const sinceMs = getStartOfMonthBangkokMs(options?.sinceMonth);
+    candidates = imageFiles.filter((file) => file.lastModified >= sinceMs);
+    limit = options?.maxFiles ?? MAX_MONTH_IMPORT_FILES;
+  } else if (mode === "today") {
     const startOfToday = getStartOfTodayBangkokMs();
     candidates = imageFiles.filter((file) => file.lastModified >= startOfToday);
   } else if (mode === "latest5") {
