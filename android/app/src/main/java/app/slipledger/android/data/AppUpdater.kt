@@ -93,7 +93,7 @@ object AppUpdater {
             if (code !in 200..299) {
                 return UpdateCheckResult.Failed("ตรวจหาอัปเดตไม่สำเร็จ (HTTP $code)")
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trimStart('\uFEFF')
             val json = JSONObject(body)
             val remoteCode = json.optInt("versionCode", 0)
             val remoteName = json.optString("versionName", "").trim()

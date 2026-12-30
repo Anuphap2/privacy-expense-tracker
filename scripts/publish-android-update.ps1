@@ -54,7 +54,9 @@ $metadata = [ordered]@{
     publishedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 }
 $jsonPath = Join-Path $DownloadsDir "latest.json"
-$metadata | ConvertTo-Json -Depth 3 | Set-Content -Path $jsonPath -Encoding UTF8
+$jsonText = $metadata | ConvertTo-Json -Depth 3
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($jsonPath, $jsonText, $utf8NoBom)
 
 Write-Host "Prepared OTA package: v$versionName (code $versionCode), $([math]::Round($sizeBytes / 1MB, 2)) MB, sha256=$hash"
 
