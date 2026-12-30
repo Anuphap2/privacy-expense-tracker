@@ -1349,45 +1349,76 @@ export function App() {
 
           <nav
             aria-label="เมนูหลัก"
-            className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
+            style={{ boxShadow: "var(--nav-shadow)" }}
+            className="fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
           >
-            <div className="mx-auto flex max-w-lg items-end px-1 pt-1.5 pb-1.5">
+            <div
+              className={`mx-auto grid max-w-lg items-end px-2 pt-2 pb-2 ${
+                showSettings ? "grid-cols-5" : "grid-cols-4"
+              }`}
+            >
               <NavButton
                 label="รายการ"
-                active={view === "home"}
+                active={view === "home" && !quickEntryOpen && !foldersOpen}
                 onClick={() => switchView("home")}
-                icon={<ReceiptText className="h-[22px] w-[22px]" aria-hidden="true" />}
+                icon={
+                  <ReceiptText
+                    className="h-[21px] w-[21px]"
+                    strokeWidth={view === "home" && !quickEntryOpen && !foldersOpen ? 2.4 : 1.85}
+                    aria-hidden="true"
+                  />
+                }
               />
               <NavButton
                 label="สรุป"
-                active={view === "summary"}
+                active={view === "summary" && !quickEntryOpen && !foldersOpen}
                 onClick={() => switchView("summary")}
-                icon={<ChartColumn className="h-[22px] w-[22px]" aria-hidden="true" />}
+                icon={
+                  <ChartColumn
+                    className="h-[21px] w-[21px]"
+                    strokeWidth={view === "summary" && !quickEntryOpen && !foldersOpen ? 2.4 : 1.85}
+                    aria-hidden="true"
+                  />
+                }
               />
               <button
                 type="button"
                 disabled={ocrProcessing}
                 onClick={pickSlips}
-                className="group flex min-w-0 flex-1 flex-col items-center gap-0.5 text-[12px] font-semibold disabled:opacity-50"
+                className="group flex min-w-0 flex-col items-center justify-end gap-1 text-[11px] font-semibold text-[var(--text-ink)] disabled:opacity-50"
               >
                 <span
-                  className="-mt-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--action)] text-[var(--action-ink)] transition-transform group-active:scale-95"
+                  className="-mt-4 flex h-12 w-14 items-center justify-center rounded-2xl bg-[var(--action)] text-[var(--action-ink)] ring-[3px] ring-[var(--bg-surface)] transition-transform duration-150 group-active:scale-95"
                   style={{ boxShadow: "var(--lift-shadow)" }}
                 >
-                  <ImagePlus className="h-6 w-6" aria-hidden="true" />
+                  <ImagePlus className="h-[22px] w-[22px]" strokeWidth={2.2} aria-hidden="true" />
                 </span>
-                เพิ่มสลิป
+                <span className="leading-none">เพิ่มสลิป</span>
               </button>
               <NavButton
                 label="จดเอง"
+                active={quickEntryOpen}
                 onClick={() => setQuickEntryOpen(true)}
-                icon={<PencilLine className="h-[22px] w-[22px]" aria-hidden="true" />}
+                icon={
+                  <PencilLine
+                    className="h-[21px] w-[21px]"
+                    strokeWidth={quickEntryOpen ? 2.4 : 1.85}
+                    aria-hidden="true"
+                  />
+                }
               />
               {showSettings && (
                 <NavButton
                   label="ตั้งค่า"
+                  active={foldersOpen}
                   onClick={openSettings}
-                  icon={<Settings className="h-[22px] w-[22px]" aria-hidden="true" />}
+                  icon={
+                    <Settings
+                      className="h-[21px] w-[21px]"
+                      strokeWidth={foldersOpen ? 2.4 : 1.85}
+                      aria-hidden="true"
+                    />
+                  }
                 />
               )}
             </div>
@@ -1466,12 +1497,20 @@ function NavButton({ label, icon, active = false, onClick }: NavButtonProps) {
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`flex min-h-13 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-[12px] transition-colors ${
-        active ? "font-semibold text-[var(--accent-text)]" : "font-medium text-[var(--text-muted)]"
+      className={`group flex min-h-12 min-w-0 flex-col items-center justify-end gap-1 rounded-xl text-[11px] transition-colors ${
+        active ? "font-bold text-[var(--accent-text)]" : "font-medium text-[var(--text-muted)]"
       }`}
     >
-      {icon}
-      {label}
+      <span
+        className={`flex h-8 w-13 items-center justify-center rounded-full transition-colors duration-150 ${
+          active
+            ? "bg-[var(--accent-tint)] text-[var(--accent-ink)]"
+            : "text-[var(--text-muted)] group-hover:bg-[var(--bg-subtle)]"
+        }`}
+      >
+        {icon}
+      </span>
+      <span className="leading-none">{label}</span>
     </button>
   );
 }
