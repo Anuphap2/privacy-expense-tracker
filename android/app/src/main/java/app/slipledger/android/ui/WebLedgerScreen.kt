@@ -1,6 +1,7 @@
 package app.slipledger.android.ui
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.ValueCallback
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 fun WebLedgerScreen(
     url: String,
     reloadToken: Int,
+    darkTheme: Boolean,
+    bridge: WebAppBridge,
     onRequestFileChooser: (ValueCallback<Array<Uri>>) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -66,7 +70,6 @@ fun WebLedgerScreen(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(android.graphics.Color.parseColor("#F6F6F3"))
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -77,7 +80,22 @@ fun WebLedgerScreen(
                 useWideViewPort = true
                 loadWithOverviewMode = true
             }
+            addJavascriptInterface(bridge, WebAppBridge.JS_NAME)
             webViewClient = object : WebViewClient() {
+                // Only the dashboard itself may load here, because pages in this WebView can call the bridge
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val target = request?.url ?: return false
+                    val home = Uri.parse(url)
+                    if (target.scheme == home.scheme && target.authority == home.authority) return false
+                    if (request.isForMainFrame && (target.scheme == "https" || target.scheme == "http")) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, target)) }
+                    }
+                    return true
+                }
+
                 override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                     loadProgress = 100
                 }
@@ -122,9 +140,15 @@ fun WebLedgerScreen(
         }
     }
 
+    LaunchedEffect(darkTheme) {
+        webView.setBackgroundColor(colors.canvas.toArgb())
+        webView.evaluateJavascript(WebAppBridge.themeScript(darkTheme), null)
+    }
+
     DisposableEffect(webView) {
         onDispose {
             webView.stopLoading()
+            webView.removeJavascriptInterface(WebAppBridge.JS_NAME)
             webView.webChromeClient = null
             webView.webViewClient = WebViewClient()
             webView.removeAllViews()
@@ -146,7 +170,7 @@ fun WebLedgerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
@@ -155,6 +179,8 @@ fun WebLedgerScreen(
                         modifier = Modifier.padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        DogMascotBadge(size = 64.dp)
+                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "เชื่อมต่อเว็บ DogSearch ไม่ได้",
                             fontWeight = FontWeight.SemiBold,
@@ -177,7 +203,7 @@ fun WebLedgerScreen(
                                 containerColor = colors.forest,
                                 contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.height(48.dp)
                         ) {
                             Text("ลองใหม่", fontWeight = FontWeight.SemiBold)

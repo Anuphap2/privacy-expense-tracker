@@ -5,10 +5,9 @@ import android.content.Intent
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import app.slipledger.android.SlipLedgerApp
-import app.slipledger.android.data.SlipLedgerApi
-import app.slipledger.android.data.SyncLogEntry
 import app.slipledger.android.data.SyncStore
 import app.slipledger.android.data.SyncUploadResult
+import app.slipledger.android.data.TransactionUploader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,42 +57,19 @@ class BankNotificationListenerService : NotificationListenerService() {
                 return@launch
             }
 
-            val apiBaseUrl = store.getApiBaseUrl()
-            when (val res = SlipLedgerApi.postTransaction(apiBaseUrl, payload)) {
-                is SyncUploadResult.Created -> {
-                    store.recordSyncedTransfer(
-                        type = payload.type,
-                        amount = payload.amount,
-                        timestampMs = payload.eventTimestampMs,
-                        hash = payload.slipHash
-                    )
-                    store.appendSyncLog(
-                        SyncLogEntry(
-                            id = res.id,
-                            source = "notification",
-                            type = payload.type,
-                            amount = payload.amount,
-                            note = payload.note,
-                            category = payload.category,
-                            timestampMs = payload.eventTimestampMs
-                        )
-                    )
-                    applicationContext.sendBroadcast(
-                        Intent(SlipLedgerApp.ACTION_TRANSACTION_SYNCED)
-                            .setPackage(applicationContext.packageName)
-                    )
-                }
-                SyncUploadResult.Duplicate -> {
-                    store.recordSyncedTransfer(
-                        type = payload.type,
-                        amount = payload.amount,
-                        timestampMs = payload.eventTimestampMs,
-                        hash = payload.slipHash
-                    )
-                }
-                is SyncUploadResult.Failure -> {
-                    // Fail silently without draining battery on tight retry loops
-                }
+            val flushed = TransactionUploader.flushPending(store)
+            // Notifications are gone once dismissed, so anything unsent is queued for later
+            val result = TransactionUploader.upload(
+                store,
+                payload,
+                TransactionUploader.SOURCE_NOTIFICATION,
+                queueIfUnsent = true
+            )
+            if (flushed > 0 || result is SyncUploadResult.Created) {
+                applicationContext.sendBroadcast(
+                    Intent(SlipLedgerApp.ACTION_TRANSACTION_SYNCED)
+                        .setPackage(applicationContext.packageName)
+                )
             }
         }
     }

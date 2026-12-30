@@ -1,5 +1,6 @@
 package app.slipledger.android.data
 
+import android.webkit.CookieManager
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -12,6 +13,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Single shared OkHttpClient across the entire app (avoids socket/thread pool leaks).
  * Privacy rule: sends ONLY JSON metadata/numbers, NEVER slip images.
+ * Signs requests with the session the user opened on the web tab.
  */
 object SlipLedgerApi {
 
@@ -27,10 +29,31 @@ object SlipLedgerApi {
             .build()
     }
 
+    private const val SESSION_COOKIE = "expense_session"
+
+    /** Last session the server answered 401 to, so we stop using it until the user signs in again. */
+    @Volatile
+    private var rejectedSession: String? = null
+
+    internal fun findSessionCookie(cookieHeader: String?): String? =
+        cookieHeader
+            ?.split(';')
+            ?.map { it.trim() }
+            ?.firstOrNull { it.startsWith("$SESSION_COOKIE=") && it.length > SESSION_COOKIE.length + 1 }
+
+    private fun currentSession(baseUrl: String): String? {
+        val header = runCatching { CookieManager.getInstance().getCookie(baseUrl) }.getOrNull()
+        return findSessionCookie(header)?.takeIf { it != rejectedSession }
+    }
+
+    fun hasSession(baseUrl: String): Boolean = currentSession(baseUrl) != null
+
     fun postTransaction(
         baseUrl: String,
         payload: ParsedTransactionPayload
     ): SyncUploadResult {
+        val session = currentSession(baseUrl) ?: return SyncUploadResult.AuthRequired
+
         val bodyJson = JSONObject().apply {
             put("amount", payload.amount)
             put("type", payload.type)
@@ -43,6 +66,7 @@ object SlipLedgerApi {
         val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/api/transactions")
             .header("Accept", "application/json")
+            .header("Cookie", session)
             .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
             .build()
 
@@ -60,6 +84,11 @@ object SlipLedgerApi {
                         SyncUploadResult.Created(id.ifBlank { payload.slipHash.take(12) })
                     }
                     409 -> SyncUploadResult.Duplicate
+                    401 -> {
+                        rejectedSession = session
+                        SyncUploadResult.AuthRequired
+                    }
+                    408, 429 -> SyncUploadResult.Failure("HTTP ${response.code}", retryable = true)
                     in 400..499 -> SyncUploadResult.Failure("HTTP ${response.code}", retryable = false)
                     else -> SyncUploadResult.Failure("HTTP ${response.code}", retryable = true)
                 }

@@ -2,6 +2,7 @@ package app.slipledger.android.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -15,6 +16,8 @@ import kotlin.math.abs
  * - Caps seen file keys (5,000), dedup fingerprints (120), and sync logs (20) so RAM/disk never grows unbounded.
  */
 class SyncStore private constructor(context: Context) {
+
+    private val appContext: Context = context.applicationContext
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -37,7 +40,11 @@ class SyncStore private constructor(context: Context) {
 
     @Synchronized
     fun isDarkTheme(): Boolean =
-        prefs.getBoolean(KEY_DARK_THEME, false)
+        prefs.getBoolean(KEY_DARK_THEME, isSystemDark())
+
+    private fun isSystemDark(): Boolean =
+        (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
 
     @Synchronized
     fun setDarkTheme(dark: Boolean) {
@@ -289,6 +296,37 @@ class SyncStore private constructor(context: Context) {
             .apply()
     }
 
+    /** Transactions read on the device that still have to reach the server (signed out or offline). */
+    @Synchronized
+    fun getPendingUploads(): List<ParsedTransactionPayload> {
+        val raw = prefs.getString(KEY_PENDING_UPLOADS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { ParsedTransactionPayload.fromJson(it) }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun addPendingUpload(payload: ParsedTransactionPayload) {
+        val updated = getPendingUploads().filterNot { it.slipHash == payload.slipHash } + payload
+        savePendingUploads(updated.takeLast(MAX_PENDING_UPLOADS))
+    }
+
+    @Synchronized
+    fun removePendingUpload(slipHash: String) {
+        savePendingUploads(getPendingUploads().filterNot { it.slipHash == slipHash })
+    }
+
+    private fun savePendingUploads(items: List<ParsedTransactionPayload>) {
+        val arr = JSONArray()
+        for (item in items) arr.put(item.toJson())
+        prefs.edit().putString(KEY_PENDING_UPLOADS, arr.toString()).apply()
+    }
+
     @Synchronized
     fun getLastScanTimestampMs(): Long = prefs.getLong(KEY_LAST_SCAN_MS, 0L)
 
@@ -309,12 +347,14 @@ class SyncStore private constructor(context: Context) {
         private const val KEY_SEEN_FILES = "seen_file_keys"
         private const val KEY_RECENT_FINGERPRINTS = "recent_tx_fingerprints"
         private const val KEY_SYNC_LOGS = "sync_logs"
+        private const val KEY_PENDING_UPLOADS = "pending_uploads"
         private const val KEY_LAST_SYNC_MS = "last_sync_ms"
         private const val KEY_LAST_SCAN_MS = "last_scan_ms"
 
         private const val MAX_SEEN_FILES = 5_000
         private const val MAX_FINGERPRINTS = 120
         private const val MAX_SYNC_LOGS = 20
+        private const val MAX_PENDING_UPLOADS = 200
         private const val CROSS_SOURCE_DEDUP_WINDOW_MS = 5 * 60 * 1000L
 
         private val MONTH_REGEX = Regex("^\\d{4}-\\d{2}$")

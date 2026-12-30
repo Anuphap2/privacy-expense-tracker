@@ -13,17 +13,27 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,15 +61,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.slipledger.android.data.SlipLedgerApi
-import app.slipledger.android.data.SyncLogEntry
 import app.slipledger.android.data.SyncStore
 import app.slipledger.android.data.SyncUploadResult
+import app.slipledger.android.data.TransactionUploader
 import app.slipledger.android.data.WatchedFolderItem
 import app.slipledger.android.ocr.OnDeviceSlipOcrSession
 import app.slipledger.android.ocr.SlipTextParser
@@ -68,6 +77,7 @@ import app.slipledger.android.ui.AutoSyncScreen
 import app.slipledger.android.ui.AutoSyncUiState
 import app.slipledger.android.ui.LocalDogColors
 import app.slipledger.android.ui.SlipLedgerTheme
+import app.slipledger.android.ui.WebAppBridge
 import app.slipledger.android.ui.WebLedgerScreen
 import app.slipledger.android.worker.SlipFolderScanWorker
 import app.slipledger.android.worker.SlipWorkScheduler
@@ -97,8 +107,20 @@ class MainActivity : ComponentActivity() {
             syncLogs = emptyList(),
             isScanning = false,
             scanProgressText = null,
-            lastScanMs = 0L
+            lastScanMs = 0L,
+            signInRequired = false,
+            pendingUploads = 0
         )
+    )
+
+    private val webBridge = WebAppBridge(
+        isDarkTheme = { store.isDarkTheme() },
+        onThemeChanged = { dark -> setDarkTheme(dark) },
+        onSignedIn = { handleWebSignedIn() },
+        onOpenAutoSync = {
+            refreshUiState()
+            selectedTab = 1
+        }
     )
 
     private val webFileChooserLauncher =
@@ -166,6 +188,12 @@ class MainActivity : ComponentActivity() {
         refreshUiState()
     }
 
+    override fun onPause() {
+        // Background uploads read the session from the cookie store, so save it before the app can be killed
+        CookieManager.getInstance().flush()
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingShareIntent(intent)
@@ -177,25 +205,23 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun MainContent() {
         val colors = LocalDogColors.current
 
         LaunchedEffect(uiState.darkTheme) {
-            @Suppress("DEPRECATION")
-            window.statusBarColor = if (uiState.darkTheme) {
-                android.graphics.Color.parseColor("#151412")
+            val transparent = android.graphics.Color.TRANSPARENT
+            val barStyle = if (uiState.darkTheme) {
+                SystemBarStyle.dark(transparent)
             } else {
-                android.graphics.Color.parseColor("#F8F6F1")
+                SystemBarStyle.light(transparent, transparent)
             }
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = if (uiState.darkTheme) {
-                android.graphics.Color.parseColor("#1F1D1A")
-            } else {
-                android.graphics.Color.parseColor("#FFFFFF")
-            }
-            WindowCompat.getInsetsController(window, window.decorView)
-                .isAppearanceLightStatusBars = !uiState.darkTheme
+            enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        }
+
+        BackHandler(enabled = selectedTab == 1) {
+            selectedTab = 0
         }
 
         // Listen for background sync events cleanly and unregister on dispose
@@ -228,13 +254,19 @@ class MainActivity : ComponentActivity() {
         }
 
         Scaffold(
-            containerColor = colors.canvas,
+            // Shows behind the status bar: the web header is surface, the auto-sync tab is canvas
+            containerColor = if (selectedTab == 0) colors.surface else colors.canvas,
             bottomBar = {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .background(colors.surface)
+                        .navigationBarsPadding()
+                ) {
                     HorizontalDivider(color = colors.border)
                     NavigationBar(
                         containerColor = colors.surface,
                         tonalElevation = 0.dp,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
                         modifier = Modifier.height(64.dp)
                     ) {
                         NavigationBarItem(
@@ -296,11 +328,15 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .imePadding()
             ) {
                 // Keep WebView alive across tab switches (saves battery & mobile data)
                 WebLedgerScreen(
                     url = store.getApiBaseUrl(),
                     reloadToken = webReloadToken,
+                    darkTheme = uiState.darkTheme,
+                    bridge = webBridge,
                     onRequestFileChooser = { callback ->
                         pendingWebFileCallback?.onReceiveValue(null)
                         pendingWebFileCallback = callback
@@ -317,9 +353,7 @@ class MainActivity : ComponentActivity() {
                         AutoSyncScreen(
                             state = uiState,
                             onToggleTheme = {
-                                val nextDark = !uiState.darkTheme
-                                store.setDarkTheme(nextDark)
-                                refreshUiState()
+                                setDarkTheme(!uiState.darkTheme)
                             },
                             onOpenNotificationSettings = {
                                 runCatching {
@@ -357,6 +391,11 @@ class MainActivity : ComponentActivity() {
                             onScanNow = {
                                 triggerManualScan()
                             },
+                            onRescanAll = {
+                                store.clearSeenFilesForRescan()
+                                triggerManualScan()
+                            },
+                            onSignIn = { selectedTab = 0 },
                             onRequestIgnoreBattery = {
                                 requestBatteryOptimizationExemption()
                             }
@@ -370,8 +409,8 @@ class MainActivity : ComponentActivity() {
                     Surface(
                         onClick = { toastMessage = null },
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF1C1917).copy(alpha = 0.95f),
-                        border = BorderStroke(1.dp, Color(0xFF332F2A)),
+                        color = Color(0xFF1C231F).copy(alpha = 0.95f),
+                        border = BorderStroke(1.dp, Color(0xFF404B50)),
                         shadowElevation = 4.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -395,6 +434,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun setDarkTheme(dark: Boolean) {
+        if (store.isDarkTheme() != dark) {
+            store.setDarkTheme(dark)
+        }
+        refreshUiState()
+    }
+
+    private fun handleWebSignedIn() {
+        CookieManager.getInstance().flush()
+        refreshUiState()
+        if (store.getPendingUploads().isEmpty()) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            val created = TransactionUploader.flushPending(store)
+            withContext(Dispatchers.Main) {
+                refreshUiState()
+                if (created > 0) {
+                    webReloadToken++
+                    showToast("บันทึกรายการที่ค้างไว้แล้ว $created รายการ")
+                }
+            }
+        }
+    }
+
     private fun refreshUiState() {
         uiState = uiState.copy(
             darkTheme = store.isDarkTheme(),
@@ -405,7 +467,9 @@ class MainActivity : ComponentActivity() {
             sinceMonth = store.getSinceMonth(),
             watchedFolders = store.getWatchedFolders(),
             syncLogs = store.getSyncLogs(),
-            lastScanMs = store.getLastScanTimestampMs()
+            lastScanMs = store.getLastScanTimestampMs(),
+            signInRequired = !SlipLedgerApi.hasSession(store.getApiBaseUrl()),
+            pendingUploads = store.getPendingUploads().size
         )
     }
 
@@ -474,7 +538,9 @@ class MainActivity : ComponentActivity() {
                         uiState = uiState.copy(isScanning = false, scanProgressText = null)
                         refreshUiState()
                         if (wasScanning) {
-                            if (created > 0) {
+                            if (info.outputData.getBoolean(SlipFolderScanWorker.OUT_AUTH_REQUIRED, false)) {
+                                showToast("เข้าสู่ระบบในแท็บรายการก่อน แล้วสแกนใหม่")
+                            } else if (created > 0) {
                                 webReloadToken++
                                 showToast("บันทึกสลิปใหม่แล้ว $created ใบ")
                             } else if (dupes > 0) {
@@ -522,30 +588,25 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             var saved = 0
             var duplicates = 0
-            val baseUrl = store.getApiBaseUrl()
+            var queuedForLogin = 0
+            var queuedOffline = 0
+            var rejected = 0
 
             OnDeviceSlipOcrSession.open(applicationContext)?.use { session ->
                 for (uri in uris) {
                     val text = session.readTextFromUri(applicationContext, uri) ?: continue
                     val parsed = SlipTextParser.parseSlipText(text, System.currentTimeMillis()) ?: continue
-                    when (val res = SlipLedgerApi.postTransaction(baseUrl, parsed)) {
-                        is SyncUploadResult.Created -> {
-                            saved++
-                            store.recordSyncedTransfer(parsed.type, parsed.amount, parsed.eventTimestampMs, parsed.slipHash)
-                            store.appendSyncLog(
-                                SyncLogEntry(
-                                    id = res.id,
-                                    source = "slip",
-                                    type = parsed.type,
-                                    amount = parsed.amount,
-                                    note = parsed.note,
-                                    category = parsed.category,
-                                    timestampMs = parsed.eventTimestampMs
-                                )
-                            )
-                        }
+                    val result = TransactionUploader.upload(
+                        store,
+                        parsed,
+                        TransactionUploader.SOURCE_SLIP,
+                        queueIfUnsent = true
+                    )
+                    when (result) {
+                        is SyncUploadResult.Created -> saved++
                         SyncUploadResult.Duplicate -> duplicates++
-                        is SyncUploadResult.Failure -> Unit
+                        SyncUploadResult.AuthRequired -> queuedForLogin++
+                        is SyncUploadResult.Failure -> if (result.retryable) queuedOffline++ else rejected++
                     }
                 }
             }
@@ -555,8 +616,14 @@ class MainActivity : ComponentActivity() {
                 if (saved > 0) {
                     webReloadToken++
                     showToast("บันทึกสลิปแล้ว $saved ใบ")
+                } else if (queuedForLogin > 0) {
+                    showToast("เข้าสู่ระบบก่อน แล้วจะบันทึกสลิปให้เอง")
+                } else if (queuedOffline > 0) {
+                    showToast("ส่งไม่สำเร็จ เก็บไว้ส่งใหม่แล้ว")
                 } else if (duplicates > 0) {
                     showToast("สลิปนี้เคยบันทึกไปแล้ว")
+                } else if (rejected > 0) {
+                    showToast("บันทึกสลิปไม่สำเร็จ")
                 } else {
                     showToast("อ่านยอดเงินจากสลิปไม่ได้")
                 }

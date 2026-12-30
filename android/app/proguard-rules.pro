@@ -7,3 +7,8 @@
 # OkHttp
 -dontwarn okhttp3.**
 -dontwarn okio.**
+
+# Methods the web dashboard calls by name (WebAppBridge)
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

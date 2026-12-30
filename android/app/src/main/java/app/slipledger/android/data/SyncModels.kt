@@ -1,5 +1,7 @@
 package app.slipledger.android.data
 
+import org.json.JSONObject
+
 data class WatchedFolderItem(
     val uriString: String,
     val displayName: String,
@@ -24,10 +26,40 @@ data class ParsedTransactionPayload(
     val slipHash: String,
     val transactionDateIso: String,
     val eventTimestampMs: Long
-)
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("amount", amount)
+        put("type", type)
+        put("category", category)
+        put("note", note)
+        put("slip_hash", slipHash)
+        put("transaction_date", transactionDateIso)
+        put("event_ts", eventTimestampMs)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): ParsedTransactionPayload? {
+            val hash = obj.optString("slip_hash", "")
+            val amount = obj.optDouble("amount", 0.0)
+            if (hash.isEmpty() || amount.isNaN() || amount <= 0.0) return null
+            return ParsedTransactionPayload(
+                amount = amount,
+                type = obj.optString("type", "expense"),
+                category = obj.optString("category", "ทั่วไป"),
+                note = obj.optString("note", ""),
+                slipHash = hash,
+                transactionDateIso = obj.optString("transaction_date", ""),
+                eventTimestampMs = obj.optLong("event_ts", 0L)
+            )
+        }
+    }
+}
 
 sealed class SyncUploadResult {
     data class Created(val id: String) : SyncUploadResult()
     data object Duplicate : SyncUploadResult()
+
+    /** No web session, or the server rejected it. Nothing was saved; try again after signing in. */
+    data object AuthRequired : SyncUploadResult()
     data class Failure(val message: String, val retryable: Boolean) : SyncUploadResult()
 }

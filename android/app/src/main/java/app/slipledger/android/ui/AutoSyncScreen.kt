@@ -25,9 +25,18 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -39,12 +48,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,7 +83,9 @@ data class AutoSyncUiState(
     val syncLogs: List<SyncLogEntry>,
     val isScanning: Boolean,
     val scanProgressText: String?,
-    val lastScanMs: Long
+    val lastScanMs: Long,
+    val signInRequired: Boolean,
+    val pendingUploads: Int
 )
 
 private val BANGKOK_ZONE = ZoneId.of("Asia/Bangkok")
@@ -102,12 +117,12 @@ private fun formatThaiMonthShort(monthValue: String): String {
     return "${THAI_SHORT_MONTHS[m - 1]} $beShort"
 }
 
-private fun formatBaht(amount: Double): String {
+private fun formatAmount(amount: Double): String {
     val nf = NumberFormat.getNumberInstance(Locale.US).apply {
         minimumFractionDigits = 2
         maximumFractionDigits = 2
     }
-    return "฿${nf.format(amount)}"
+    return nf.format(amount)
 }
 
 @Composable
@@ -121,6 +136,8 @@ fun AutoSyncScreen(
     onToggleFolderWatch: (Boolean) -> Unit,
     onChangeSinceMonth: (String) -> Unit,
     onScanNow: () -> Unit,
+    onRescanAll: () -> Unit,
+    onSignIn: () -> Unit,
     onRequestIgnoreBattery: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -128,9 +145,11 @@ fun AutoSyncScreen(
     val currentMonth = SyncStore.currentBangkokMonth()
     val prevMonth = FilenameTimestampParser.shiftMonth(currentMonth, -1)
     val threeMonthsAgo = FilenameTimestampParser.shiftMonth(currentMonth, -2)
-    val isAnyBackgroundActive =
+    val isAnyBackgroundActive = !state.signInRequired && (
         (state.notificationPermissionGranted && state.notificationEnabled) ||
             (state.folderWatchEnabled && state.watchedFolders.isNotEmpty())
+        )
+    var confirmRescan by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -142,7 +161,7 @@ fun AutoSyncScreen(
         // 1. Brand header + status + Light/Dark theme toggle
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = colors.surface,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
@@ -180,7 +199,9 @@ fun AutoSyncScreen(
                             }
                             Text(
                                 text = if (isAnyBackgroundActive) {
-                                    "พร้อมจดอัตโนมัติเบื้องหลัง · ในเครื่อง 100%"
+                                    "พร้อมจดให้อัตโนมัติ อ่านสลิปในเครื่อง"
+                                } else if (state.signInRequired) {
+                                    "หยุดพักอยู่ รอเข้าสู่ระบบ"
                                 } else {
                                     "เปิดสิทธิ์ด้านล่างเพื่อให้จดให้อัตโนมัติ"
                                 },
@@ -208,10 +229,55 @@ fun AutoSyncScreen(
             }
         }
 
+        // Background uploads use the web session, so nothing is saved until the user signs in
+        if (state.signInRequired) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.warningTint,
+                    border = BorderStroke(1.dp, colors.warningBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "เข้าสู่ระบบก่อนจึงจะบันทึกอัตโนมัติได้",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.warningAmber
+                        )
+                        Text(
+                            text = if (state.pendingUploads > 0) {
+                                "มี ${state.pendingUploads} รายการรออยู่ จะบันทึกให้ทันทีหลังเข้าสู่ระบบ"
+                            } else {
+                                "ใช้รหัสผ่านเดียวกับหน้าเว็บ ในแท็บรายการ"
+                            },
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = colors.warningAmber
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = onSignIn,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.forest,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Text("ไปหน้าเข้าสู่ระบบ", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         // 2. Real-time Bank Notification Listener Card (Lowest battery usage)
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = colors.surface,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
@@ -256,7 +322,7 @@ fun AutoSyncScreen(
                                     checkedThumbColor = Color.White,
                                     checkedTrackColor = colors.forest,
                                     uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = colors.border,
+                                    uncheckedTrackColor = colors.borderStrong,
                                     uncheckedBorderColor = Color.Transparent
                                 )
                             )
@@ -280,7 +346,7 @@ fun AutoSyncScreen(
                                 containerColor = colors.forest,
                                 contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -294,7 +360,7 @@ fun AutoSyncScreen(
                     } else {
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = if (state.notificationEnabled) colors.forestTint else colors.canvas
                         ) {
                             Text(
@@ -317,7 +383,7 @@ fun AutoSyncScreen(
         // 3. Background Slip Folder Watcher Card
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = colors.surface,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
@@ -348,7 +414,7 @@ fun AutoSyncScreen(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = colors.forest,
                                 uncheckedThumbColor = Color.White,
-                                uncheckedTrackColor = colors.border,
+                                uncheckedTrackColor = colors.borderStrong,
                                 uncheckedBorderColor = Color.Transparent
                             )
                         )
@@ -365,7 +431,7 @@ fun AutoSyncScreen(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = colors.surface,
                         border = BorderStroke(1.dp, colors.border),
                         modifier = Modifier.fillMaxWidth()
@@ -441,8 +507,8 @@ fun AutoSyncScreen(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(40.dp)
-                                            .clip(RoundedCornerShape(6.dp))
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
                                             .background(
                                                 if (selected) colors.forestTint else Color.Transparent
                                             )
@@ -479,7 +545,7 @@ fun AutoSyncScreen(
                                 containerColor = colors.forest,
                                 contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -503,7 +569,7 @@ fun AutoSyncScreen(
                                 enabled = !state.isScanning,
                                 onClick = onScanNow,
                                 border = BorderStroke(1.dp, colors.border),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = colors.inkPrimary
                                 ),
@@ -521,6 +587,20 @@ fun AutoSyncScreen(
                                     fontSize = 13.sp
                                 )
                             }
+                        }
+                    }
+
+                    if (state.watchedFolders.isNotEmpty() && !state.isScanning) {
+                        TextButton(
+                            onClick = { confirmRescan = true },
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text(
+                                text = "อ่านสลิปที่เคยอ่านแล้วใหม่",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.forestText
+                            )
                         }
                     }
 
@@ -560,7 +640,7 @@ fun AutoSyncScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(colors.canvas)
                                         .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -598,7 +678,7 @@ fun AutoSyncScreen(
         if (!state.batteryOptimizedIgnored) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = colors.warningTint,
                     border = BorderStroke(1.dp, colors.warningBorder),
                     modifier = Modifier.fillMaxWidth()
@@ -639,7 +719,7 @@ fun AutoSyncScreen(
                         OutlinedButton(
                             onClick = onRequestIgnoreBattery,
                             border = BorderStroke(1.dp, colors.warningAmber),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.height(44.dp)
                         ) {
@@ -658,7 +738,7 @@ fun AutoSyncScreen(
         // 5. Recent background auto-sync log (sharp-bordered ledger)
         item {
             Surface(
-                shape = RoundedCornerShape(0.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = colors.surface,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
@@ -680,7 +760,7 @@ fun AutoSyncScreen(
                         if (state.lastScanMs > 0L) {
                             Text(
                                 text = "ตรวจล่าสุด ${THAI_TIME_FMT.format(Instant.ofEpochMilli(state.lastScanMs))}",
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = colors.inkSecondary
                             )
                         }
@@ -711,6 +791,10 @@ fun AutoSyncScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
+                                val uncategorized = entry.type == "expense" && entry.category == "ทั่วไป"
+                                val categoryLabel = if (uncategorized) "รอจัดหมวด" else entry.category
+                                CategoryTile(categoryLabel, isIncome = entry.type == "income")
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = entry.note.ifBlank { entry.category },
@@ -721,22 +805,35 @@ fun AutoSyncScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    val sourceLabel = if (entry.source == "notification") "แจ้งเตือน" else "สลิป"
+                                    val sourceLabel = when (entry.source) {
+                                        "notification" -> "แจ้งเตือน"
+                                        "pending" -> "ส่งย้อนหลัง"
+                                        else -> "สลิป"
+                                    }
                                     val timeLabel = THAI_TIME_FMT.format(Instant.ofEpochMilli(entry.timestampMs))
-                                    Text(
-                                        text = "$sourceLabel · ${entry.category} · $timeLabel",
-                                        fontSize = 11.sp,
-                                        color = colors.inkSecondary
-                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = categoryLabel,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (uncategorized) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (uncategorized) colors.warningAmber else colors.inkSecondary
+                                        )
+                                        Text(
+                                            text = "$timeLabel ($sourceLabel)",
+                                            fontSize = 12.sp,
+                                            color = colors.inkSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 val prefix = if (entry.type == "income") "+" else "-"
                                 Text(
-                                    text = "$prefix${formatBaht(entry.amount)}",
-                                    fontFamily = FontFamily.Monospace,
+                                    text = "$prefix${formatAmount(entry.amount)}",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
-                                    color = if (entry.type == "income") colors.incomeGreen else colors.expenseRed
+                                    color = if (entry.type == "income") colors.incomeGreen else colors.inkPrimary
                                 )
                             }
                         }
@@ -744,5 +841,64 @@ fun AutoSyncScreen(
                 }
             }
         }
+    }
+
+    if (confirmRescan) {
+        AlertDialog(
+            onDismissRequest = { confirmRescan = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.inkPrimary,
+            textContentColor = colors.inkSecondary,
+            title = { Text("อ่านสลิปใหม่ทั้งหมด?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    "จะอ่านสลิปตั้งแต่ ${formatThaiMonthFull(state.sinceMonth)} อีกครั้ง รอบละไม่เกิน 100 ใบ " +
+                        "ใบที่บันทึกแล้วจะถูกข้าม แต่รายการที่คุณเคยลบอาจกลับมา",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRescan = false
+                    onRescanAll()
+                }) { Text("อ่านใหม่", color = colors.forestText, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRescan = false }) {
+                    Text("ยกเลิก", color = colors.inkSecondary)
+                }
+            }
+        )
+    }
+}
+
+/** Same category colors and icon meanings as CategoryIconTile on the web. */
+@Composable
+private fun CategoryTile(category: String, isIncome: Boolean) {
+    val colors = LocalDogColors.current
+    val (background, foreground, icon) = when {
+        isIncome -> Triple(colors.forestTint, colors.forestDark, Icons.Outlined.Payments)
+        category == "อาหาร" -> Triple(colors.foodBg, colors.foodFg, Icons.Outlined.Restaurant)
+        category == "เดินทาง" -> Triple(colors.travelBg, colors.travelFg, Icons.Outlined.DirectionsCar)
+        category == "ช้อปปิ้ง" -> Triple(colors.shopBg, colors.shopFg, Icons.Outlined.ShoppingBag)
+        category == "บิล" -> Triple(colors.billBg, colors.billFg, Icons.Outlined.Receipt)
+        category == "สุขภาพ" -> Triple(colors.healthBg, colors.healthFg, Icons.Outlined.FavoriteBorder)
+        category == "รอจัดหมวด" -> Triple(colors.warningTint, colors.warningAmber, Icons.Outlined.HelpOutline)
+        else -> Triple(colors.generalBg, colors.generalFg, Icons.Outlined.Sell)
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(background)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = foreground,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }

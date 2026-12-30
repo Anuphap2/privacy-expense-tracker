@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-latest"
-          NOTES="## DogSearch Android (v1.0.0)\n\n- แอพ DogSearch พร้อมมาสคอตน้องหมา + สลับธีมสว่าง/มืด\n- ดักแจ้งเตือนธนาคารไทยแบบเรียลไทม์ (0% CPU ตอนพัก)\n- เฝ้าโฟลเดอร์สลิปเบื้องหลัง + เลือกเดือนเริ่มต้น + อ่าน OCR ในเครื่อง 100% (ไม่ส่งรูปขึ้นเซิร์ฟเวอร์)\n\n**วิธีติดตั้ง:** ดาวน์โหลดไฟล์ \`DogSearch.apk\` ด้านล่างแล้วแตะติดตั้งบน Android"
+          NOTES="## DogSearch Android (v1.2.0)\n\n- แอพ DogSearch พร้อมมาสคอตน้องหมา + สลับธีมสว่าง/มืด\n- ดักแจ้งเตือนธนาคารไทยแบบเรียลไทม์ (0% CPU ตอนพัก)\n- เฝ้าโฟลเดอร์สลิปเบื้องหลัง + เลือกเดือนเริ่มต้น + อ่าน OCR ในเครื่อง 100% (ไม่ส่งรูปขึ้นเซิร์ฟเวอร์)\n\n**วิธีติดตั้ง:** ดาวน์โหลดไฟล์ \`DogSearch.apk\` ด้านล่างแล้วแตะติดตั้งบน Android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" DogSearch.apk --clobber
             gh release edit "$TAG" --title "DogSearch Android (Latest)" --notes "$(printf "$NOTES")"

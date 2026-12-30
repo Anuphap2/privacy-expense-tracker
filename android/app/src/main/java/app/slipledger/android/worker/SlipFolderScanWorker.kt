@@ -9,9 +9,9 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.slipledger.android.SlipLedgerApp
 import app.slipledger.android.data.SlipLedgerApi
-import app.slipledger.android.data.SyncLogEntry
 import app.slipledger.android.data.SyncStore
 import app.slipledger.android.data.SyncUploadResult
+import app.slipledger.android.data.TransactionUploader
 import app.slipledger.android.ocr.FilenameTimestampParser
 import app.slipledger.android.ocr.OnDeviceSlipOcrSession
 import app.slipledger.android.ocr.SlipTextParser
@@ -47,6 +47,15 @@ class SlipFolderScanWorker(
                 return@withContext Result.success()
             }
 
+            // Without a session every upload fails, so do not spend battery on OCR
+            if (!SlipLedgerApi.hasSession(store.getApiBaseUrl())) {
+                return@withContext Result.success(workDataOf(OUT_AUTH_REQUIRED to true))
+            }
+            val flushedCount = TransactionUploader.flushPending(store)
+            if (flushedCount > 0) {
+                notifySynced()
+            }
+
             val folders = store.getWatchedFolders()
             if (folders.isEmpty()) {
                 return@withContext Result.success()
@@ -67,7 +76,7 @@ class SlipFolderScanWorker(
 
             if (candidates.isEmpty()) {
                 return@withContext Result.success(
-                    workDataOf(OUT_SCANNED to 0, OUT_CREATED to 0, OUT_DUPLICATES to 0)
+                    workDataOf(OUT_SCANNED to 0, OUT_CREATED to flushedCount, OUT_DUPLICATES to 0)
                 )
             }
 
@@ -78,7 +87,7 @@ class SlipFolderScanWorker(
             var createdCount = 0
             var duplicateCount = 0
             val newlySeenKeys = mutableListOf<String>()
-            val apiBaseUrl = store.getApiBaseUrl()
+            var authRequired = false
 
             OnDeviceSlipOcrSession.open(applicationContext)?.use { ocrSession ->
                 for ((index, doc) in batch.withIndex()) {
@@ -114,45 +123,31 @@ class SlipFolderScanWorker(
                         continue
                     }
 
-                    when (val res = SlipLedgerApi.postTransaction(apiBaseUrl, parsed)) {
+                    val result = TransactionUploader.upload(
+                        store,
+                        parsed,
+                        TransactionUploader.SOURCE_SLIP,
+                        queueIfUnsent = false
+                    )
+                    when (result) {
                         is SyncUploadResult.Created -> {
                             createdCount++
                             newlySeenKeys.add(doc.key)
-                            store.recordSyncedTransfer(
-                                type = parsed.type,
-                                amount = parsed.amount,
-                                timestampMs = parsed.eventTimestampMs,
-                                hash = parsed.slipHash
-                            )
-                            store.appendSyncLog(
-                                SyncLogEntry(
-                                    id = res.id,
-                                    source = "slip",
-                                    type = parsed.type,
-                                    amount = parsed.amount,
-                                    note = parsed.note,
-                                    category = parsed.category,
-                                    timestampMs = parsed.eventTimestampMs
-                                )
-                            )
                         }
                         SyncUploadResult.Duplicate -> {
                             duplicateCount++
                             newlySeenKeys.add(doc.key)
-                            store.recordSyncedTransfer(
-                                type = parsed.type,
-                                amount = parsed.amount,
-                                timestampMs = parsed.eventTimestampMs,
-                                hash = parsed.slipHash
-                            )
                         }
+                        // Leave the file unseen so it is read again after signing in
+                        SyncUploadResult.AuthRequired -> authRequired = true
                         is SyncUploadResult.Failure -> {
                             // Do NOT mark as seen if retryable network error, so next run retries cleanly
-                            if (!res.retryable) {
+                            if (!result.retryable) {
                                 newlySeenKeys.add(doc.key)
                             }
                         }
                     }
+                    if (authRequired) break
                 }
             }
 
@@ -161,16 +156,15 @@ class SlipFolderScanWorker(
             }
 
             if (createdCount > 0) {
-                applicationContext.sendBroadcast(
-                    Intent(SlipLedgerApp.ACTION_TRANSACTION_SYNCED).setPackage(applicationContext.packageName)
-                )
+                notifySynced()
             }
 
             Result.success(
                 workDataOf(
                     OUT_SCANNED to batch.size,
-                    OUT_CREATED to createdCount,
-                    OUT_DUPLICATES to duplicateCount
+                    OUT_CREATED to createdCount + flushedCount,
+                    OUT_DUPLICATES to duplicateCount,
+                    OUT_AUTH_REQUIRED to authRequired
                 )
             )
         } finally {
@@ -178,6 +172,12 @@ class SlipFolderScanWorker(
                 SlipWorkScheduler.armMediaContentTrigger(applicationContext)
             }
         }
+    }
+
+    private fun notifySynced() {
+        applicationContext.sendBroadcast(
+            Intent(SlipLedgerApp.ACTION_TRANSACTION_SYNCED).setPackage(applicationContext.packageName)
+        )
     }
 
     /**
@@ -283,6 +283,7 @@ class SlipFolderScanWorker(
         const val OUT_SCANNED = "out_scanned"
         const val OUT_CREATED = "out_created"
         const val OUT_DUPLICATES = "out_duplicates"
+        const val OUT_AUTH_REQUIRED = "out_auth_required"
 
         private const val MAX_FOLDER_DEPTH = 2
         private const val MAX_BACKGROUND_BATCH = 12
