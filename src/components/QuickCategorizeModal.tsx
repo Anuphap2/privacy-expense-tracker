@@ -1,16 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
+import { Pencil, Undo2 } from "lucide-react";
 import { EXPENSE_CATEGORIES, type Transaction } from "../types";
 import { normalizeRecipientKey, rememberRecipientCategory } from "../lib/categoryMemory";
-import { formatNumber, formatTransactionDate, getDisplayName } from "../lib/format";
+import { formatCount, formatNumber, formatTransactionDate, getDisplayName } from "../lib/format";
 import { CategoryIconTile } from "./CategoryBadge";
 import { DogMascot } from "./DogMascot";
 import { Modal } from "./Modal";
+
+export interface UndoAssignmentBatch {
+  items: Array<{ id: string; previousCategory: string; previousConfirmed: number }>;
+  assignedCategory: string;
+  label: string;
+}
 
 interface QuickCategorizeModalProps {
   open: boolean;
   uncategorizedItems: Transaction[];
   onClose: () => void;
   onAssignCategory: (txIds: string[], category: string) => void;
+  onUndoAssignment?: (batch: UndoAssignmentBatch) => void;
+  onEditTransaction?: (tx: Transaction) => void;
 }
 
 export function QuickCategorizeModal({
@@ -18,14 +27,18 @@ export function QuickCategorizeModal({
   uncategorizedItems,
   onClose,
   onAssignCategory,
+  onUndoAssignment,
+  onEditTransaction,
 }: QuickCategorizeModalProps) {
   const [skippedIds, setSkippedIds] = useState<Set<string>>(new Set());
   const [rememberRecipient, setRememberRecipient] = useState(true);
+  const [lastBatch, setLastBatch] = useState<UndoAssignmentBatch | null>(null);
 
   useEffect(() => {
     if (open) {
       setSkippedIds(new Set());
       setRememberRecipient(true);
+      setLastBatch(null);
     }
   }, [open]);
 
@@ -40,11 +53,9 @@ export function QuickCategorizeModal({
     [current]
   );
 
-  const matchingSameRecipientIds = useMemo(() => {
+  const matchingSameRecipientItems = useMemo(() => {
     if (!current || !recipientKey) return [];
-    return uncategorizedItems
-      .filter((tx) => normalizeRecipientKey(tx.note) === recipientKey)
-      .map((tx) => tx.id);
+    return uncategorizedItems.filter((tx) => normalizeRecipientKey(tx.note) === recipientKey);
   }, [current, recipientKey, uncategorizedItems]);
 
   function handlePickCategory(category: string) {
@@ -52,10 +63,32 @@ export function QuickCategorizeModal({
     if (rememberRecipient && recipientKey) {
       rememberRecipientCategory(current.note, category);
     }
+    const targetItems =
+      rememberRecipient && matchingSameRecipientItems.length > 1
+        ? matchingSameRecipientItems
+        : [current];
+
+    setLastBatch({
+      items: targetItems.map((tx) => ({
+        id: tx.id,
+        previousCategory: tx.category,
+        previousConfirmed: tx.category_confirmed ?? 0,
+      })),
+      assignedCategory: category,
+      label: getDisplayName(current.note, "รายการก่อนหน้า"),
+    });
+
     onAssignCategory(
-      rememberRecipient && matchingSameRecipientIds.length > 1 ? matchingSameRecipientIds : [current.id],
+      targetItems.map((tx) => tx.id),
       category
     );
+  }
+
+  function handleUndo() {
+    if (!lastBatch || !onUndoAssignment) return;
+    const batch = lastBatch;
+    setLastBatch(null);
+    onUndoAssignment(batch);
   }
 
   function handleSkip() {
@@ -66,14 +99,34 @@ export function QuickCategorizeModal({
   return (
     <Modal
       open={open}
-      title={current ? `จัดหมวด เหลือ ${queue.length} รายการ` : "จัดหมวด"}
+      title={current ? `จัดหมวด · เหลือ ${formatCount(queue.length)} รายการ` : "จัดหมวด"}
       onClose={onClose}
     >
+      {lastBatch && onUndoAssignment && (
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-subtle)] px-3.5 py-2 text-[13px]">
+          <span className="min-w-0 truncate text-[var(--text-muted)]">
+            จัด <strong className="font-semibold text-[var(--text-ink)]">{lastBatch.label}</strong> เป็น{" "}
+            {lastBatch.assignedCategory}
+            {lastBatch.items.length > 1 && ` (${formatCount(lastBatch.items.length)} รายการ)`}
+          </span>
+          <button
+            type="button"
+            onClick={handleUndo}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-[var(--bg-surface)] px-2.5 font-semibold text-[var(--accent-text)]"
+          >
+            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+            ย้อนกลับ
+          </button>
+        </div>
+      )}
+
       {!current ? (
         <div className="flex flex-col items-center gap-4 pt-2 text-center">
           <DogMascot mood="proud" size={84} />
           <p className="text-[17px] font-semibold">
-            {skippedIds.size > 0 ? `ดูครบแล้ว ข้ามไว้ ${skippedIds.size} รายการ` : "จัดหมวดครบแล้ว"}
+            {skippedIds.size > 0
+              ? `ดูครบแล้ว · ข้ามไว้ ${formatCount(skippedIds.size)} รายการ`
+              : "จัดหมวดครบแล้ว"}
           </p>
           <button type="button" onClick={onClose} className="btn btn-primary w-full">
             เสร็จแล้ว
@@ -116,16 +169,35 @@ export function QuickCategorizeModal({
                 className="h-5 w-5 shrink-0 accent-[var(--accent)]"
               />
               <span>
-                ครั้งหน้าชื่อนี้ใช้หมวดเดิม
-                {matchingSameRecipientIds.length > 1 &&
-                  ` และจัดให้ทั้ง ${matchingSameRecipientIds.length} รายการที่ชื่อเดียวกัน`}
+                จำหมวดนี้ไว้ใช้กับผู้รับเดิม
+                {matchingSameRecipientItems.length > 1 &&
+                  ` (รวมอีก ${formatCount(matchingSameRecipientItems.length - 1)} รายการที่เหมือนกัน)`}
               </span>
             </label>
           )}
 
-          <button type="button" onClick={handleSkip} className="btn btn-quiet w-full">
-            ข้ามรายการนี้
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={handleSkip} className="btn btn-quiet">
+              ข้ามรายการนี้
+            </button>
+            {onEditTransaction ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEditTransaction(current);
+                }}
+                className="btn btn-surface"
+              >
+                <Pencil className="h-4 w-4" aria-hidden="true" />
+                แก้รายการนี้
+              </button>
+            ) : (
+              <button type="button" onClick={onClose} className="btn btn-surface">
+                ปิด
+              </button>
+            )}
+          </div>
         </div>
       )}
     </Modal>

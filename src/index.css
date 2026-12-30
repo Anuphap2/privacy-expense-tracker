@@ -8,30 +8,42 @@
   --bg-hover: #F2F6F4;
   --text-ink: #17211C;
   --text-muted: #56635C;
-  --text-faint: #6B7871;
+  --text-faint: #5F6C65;
   --border-hairline: #E1E7E4;
   --border-strong: #8A978F;
 
   /* The bandana green carries the top of every screen */
   --hero: #114B36;
-  --hero-raised: #1C5C45;
+  --hero-bg:
+    radial-gradient(ellipse 68% 82% at 88% 92%, rgba(242, 153, 74, 0.22), transparent 64%),
+    linear-gradient(150deg, #1B6D4E 0%, #114B36 54%, #0A3425 100%);
+  --hero-raised: rgba(255, 255, 255, 0.13);
+  --hero-border: rgba(255, 255, 255, 0.16);
   --hero-ink: #FFFFFF;
-  --hero-muted: #B7D3C5;
-  --hero-track: #0B3526;
+  --hero-muted: #C2DDD0;
+  --hero-track: rgba(6, 28, 20, 0.42);
   --hero-over: #FFC2B5;
 
   --accent: #17694A;
+  --accent-bg: linear-gradient(155deg, #1E7E59 0%, #145D41 100%);
   --accent-hover: #11553B;
+  --accent-hover-bg: linear-gradient(155deg, #186C4C 0%, #0F4D35 100%);
   --accent-tint: #E3F1EA;
+  --accent-tint-bg: linear-gradient(145deg, #ECF7F1 0%, #D9EDE3 100%);
   --accent-ink: #0F4D35;
   --accent-text: #17694A;
 
   /* Shiba orange: the one main action, and anything still waiting for the user */
   --action: #F2994A;
+  --action-bg: linear-gradient(145deg, #F8B36A 0%, #F2994A 52%, #E27D28 100%);
   --action-hover: #E88A36;
+  --action-hover-bg: linear-gradient(145deg, #F5A654 0%, #E88A36 55%, #D6711E 100%);
   --action-ink: #2B1703;
+  --meter-fill: linear-gradient(90deg, #F8B670 0%, #F2994A 65%, #E7802B 100%);
+  --meter-over: linear-gradient(90deg, #FFD4C9 0%, #FFA291 100%);
   --warn: #8A4508;
   --warn-tint: #FFF1E2;
+  --warn-bg: linear-gradient(135deg, #FFF7ED 0%, #FFEBD5 100%);
   --warn-border: #F0C79C;
 
   --expense-over: #C8321F;
@@ -40,15 +52,27 @@
   --income: #0F6B45;
 
   --chart-income: #0B7D4E;
+  --chart-income-grad: linear-gradient(180deg, #17A168 0%, #0B7D4E 100%);
   --chart-expense: #D9711A;
+  --chart-expense-grad: linear-gradient(180deg, #F2994A 0%, #D46B15 100%);
   --chart-over: #B3261A;
+  --chart-over-grad: linear-gradient(180deg, #DF4B3B 0%, #B3261A 100%);
   --chart-grid: #E6EBE8;
   --bar-track: #E8EDEA;
 
+  --canvas-bg: linear-gradient(180deg, #ECF2EF 0%, #F4F6F5 38%, #EFF3F1 100%);
+  --nav-surface: rgba(255, 255, 255, 0.92);
+  --panel-shadow: 0 1px 2px rgba(13, 28, 21, 0.04), 0 10px 26px -14px rgba(13, 28, 21, 0.12);
+  --tile-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0) 62%);
+  --tile-ring: inset 0 0 0 1px rgba(17, 75, 54, 0.06);
   --backdrop: rgba(13, 28, 21, 0.5);
   --sheet-shadow: 0 -8px 32px rgba(13, 28, 21, 0.16);
-  --nav-shadow: 0 -4px 20px rgba(13, 28, 21, 0.07);
-  --lift-shadow: 0 6px 16px rgba(242, 153, 74, 0.34);
+  --nav-shadow: 0 -6px 24px rgba(13, 28, 21, 0.08);
+  --toast-bg: #17211C;
+  --toast-fg: #F3F6F4;
+  --toast-border: rgba(255, 255, 255, 0.1);
+  --toast-shadow: 0 10px 28px rgba(13, 28, 21, 0.24);
+  --lift-shadow: 0 8px 20px rgba(226, 125, 40, 0.4);
 
   --cat-food-bg: #FFF0E2;
   --cat-food-fg: #A34708;
@@ -79,23 +103,35 @@
   --border-strong: #66756D;
 
   --hero: #0F3B2B;
-  --hero-raised: #195039;
+  --hero-bg:
+    radial-gradient(ellipse 68% 82% at 88% 92%, rgba(242, 153, 74, 0.16), transparent 64%),
+    linear-gradient(150deg, #17543E 0%, #0F3B2B 54%, #082218 100%);
+  --hero-raised: rgba(255, 255, 255, 0.09);
+  --hero-border: rgba(255, 255, 255, 0.12);
   --hero-ink: #FFFFFF;
-  --hero-muted: #A9C9B9;
-  --hero-track: #08241A;
+  --hero-muted: #B2D2C2;
+  --hero-track: rgba(4, 18, 13, 0.55);
   --hero-over: #FFB4A5;
 
   --accent: #1D7A56;
-  --accent-hover: #238A62;
+  --accent-bg: linear-gradient(155deg, #248F66 0%, #186A4A 100%);
+  --accent-hover: #1E7E59;
+  --accent-hover-bg: linear-gradient(155deg, #299B6F 0%, #1D7A56 100%);
   --accent-tint: #17342A;
+  --accent-tint-bg: linear-gradient(145deg, #1E4436 0%, #142E25 100%);
   --accent-ink: #A5E3C4;
   --accent-text: #6FCF9F;
 
   --action: #F2994A;
+  --action-bg: linear-gradient(145deg, #F8B36A 0%, #F2994A 52%, #DE7C28 100%);
   --action-hover: #F6AC68;
+  --action-hover-bg: linear-gradient(145deg, #FAC182 0%, #F6AC68 55%, #E78A38 100%);
   --action-ink: #2B1703;
+  --meter-fill: linear-gradient(90deg, #F9BD7B 0%, #F2994A 65%, #E57F2A 100%);
+  --meter-over: linear-gradient(90deg, #FFC9BE 0%, #FA8C7A 100%);
   --warn: #F7BD85;
   --warn-tint: #33241A;
+  --warn-bg: linear-gradient(135deg, #3A291C 0%, #2B1E15 100%);
   --warn-border: #6A4526;
 
   --expense-over: #C8402E;
@@ -104,15 +140,27 @@
   --income: #6FCF9F;
 
   --chart-income: #2FA070;
+  --chart-income-grad: linear-gradient(180deg, #48C28E 0%, #23835B 100%);
   --chart-expense: #D9812E;
+  --chart-expense-grad: linear-gradient(180deg, #F5A358 0%, #C96F1D 100%);
   --chart-over: #F0705C;
+  --chart-over-grad: linear-gradient(180deg, #FF8E7C 0%, #D94E3B 100%);
   --chart-grid: #29322E;
   --bar-track: #29322E;
 
+  --canvas-bg: linear-gradient(180deg, #131B17 0%, #0F1512 45%, #0D1210 100%);
+  --nav-surface: rgba(23, 29, 26, 0.92);
+  --panel-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 10px 26px -14px rgba(0, 0, 0, 0.55);
+  --tile-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 62%);
+  --tile-ring: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   --backdrop: rgba(0, 0, 0, 0.65);
   --sheet-shadow: 0 -8px 32px rgba(0, 0, 0, 0.5);
-  --nav-shadow: 0 -4px 20px rgba(0, 0, 0, 0.36);
-  --lift-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  --nav-shadow: 0 -6px 24px rgba(0, 0, 0, 0.42);
+  --toast-bg: #24302A;
+  --toast-fg: #F2F6F4;
+  --toast-border: #3B4C43;
+  --toast-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  --lift-shadow: 0 8px 20px rgba(0, 0, 0, 0.52);
 
   --cat-food-bg: #352317;
   --cat-food-fg: #FDBA74;
@@ -144,6 +192,8 @@
 
   body {
     background-color: var(--bg-canvas);
+    background-image: var(--canvas-bg);
+    background-attachment: fixed;
     color: var(--text-ink);
   }
 
@@ -205,21 +255,33 @@
   .btn:disabled {
     opacity: 0.55;
   }
+  .hero-surface {
+    background-color: var(--hero);
+    background-image: var(--hero-bg);
+  }
+
+  .cat-tile {
+    background-image: var(--tile-sheen);
+    box-shadow: var(--tile-ring);
+  }
+
   .btn-primary {
     min-height: 48px;
-    background: var(--accent);
+    background: var(--accent-bg);
     color: #FFFFFF;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 12px -4px rgba(17, 75, 54, 0.35);
   }
   .btn-primary:hover:not(:disabled) {
-    background: var(--accent-hover);
+    background: var(--accent-hover-bg);
   }
   .btn-action {
     min-height: 48px;
-    background: var(--action);
+    background: var(--action-bg);
     color: var(--action-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 6px 16px -6px rgba(226, 125, 40, 0.45);
   }
   .btn-action:hover:not(:disabled) {
-    background: var(--action-hover);
+    background: var(--action-hover-bg);
   }
   .btn-quiet {
     background: var(--bg-subtle);
@@ -325,7 +387,7 @@
     padding: 3px;
   }
   .seg > button {
-    min-height: 42px;
+    min-height: 44px;
     border-radius: 9px;
     padding: 0 12px;
     font-size: 14px;
@@ -356,15 +418,17 @@
     background: var(--border-hairline);
   }
   .chip[aria-pressed="true"] {
-    background: var(--accent);
+    background: var(--accent-bg);
     color: #FFFFFF;
     font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
   }
 
   .panel {
     border-radius: 20px;
     border: 1px solid var(--border-hairline);
     background: var(--bg-surface);
+    box-shadow: var(--panel-shadow);
   }
 
   /* Days that are off screen cost nothing to lay out, so a full month scrolls like a short one */

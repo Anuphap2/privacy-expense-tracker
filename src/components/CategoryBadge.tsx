@@ -88,7 +88,7 @@ export function CategoryIconTile({ category, size = "md" }: { category: string; 
   return (
     <span
       style={{ backgroundColor: visual.bgVar, color: visual.fgVar }}
-      className={`inline-flex shrink-0 items-center justify-center rounded-xl ${
+      className={`cat-tile inline-flex shrink-0 items-center justify-center rounded-xl ${
         size === "sm" ? "h-9 w-9" : "h-11 w-11"
       }`}
     >

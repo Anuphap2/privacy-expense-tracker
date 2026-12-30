@@ -140,7 +140,9 @@ class MainActivity : ComponentActivity() {
             lastScanMs = 0L,
             signInRequired = false,
             pendingUploads = 0,
-            accountLabel = null
+            accountLabel = null,
+            accountProvider = null,
+            webAutoSave = true
         )
     )
 
@@ -171,6 +173,11 @@ class MainActivity : ComponentActivity() {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     .onFailure { showToast("เปิดเบราว์เซอร์เพื่อเข้าสู่ระบบไม่ได้") }
             }
+        },
+        isAutoSaveEnabled = { store.isWebAutoSaveEnabled() },
+        onAutoSaveChanged = { enabled ->
+            store.setWebAutoSaveEnabled(enabled)
+            refreshUiState()
         }
     )
 
@@ -226,6 +233,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            selectedTab = savedInstanceState.getInt(KEY_SELECTED_TAB, 0)
+        }
         store = SyncStore.getInstance(this)
         lastWebSyncMs = store.getLastSyncTimestampMs()
         webHasNavigation = store.hasWebNavigation()
@@ -268,6 +278,11 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().flush()
         SlipLedgerApi.syncSessionFromWebView(store)
         super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt(KEY_SELECTED_TAB, selectedTab)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -371,6 +386,7 @@ class MainActivity : ComponentActivity() {
                     reloadToken = webReloadToken,
                     refreshToken = webRefreshToken,
                     darkTheme = uiState.darkTheme,
+                    autoSave = uiState.webAutoSave,
                     isInFront = selectedTab == 0,
                     bridge = webBridge,
                     hasError = webHasError,
@@ -416,6 +432,16 @@ class MainActivity : ComponentActivity() {
                             onToggleNotificationSync = { enabled ->
                                 store.setNotificationAutoSyncEnabled(enabled)
                                 refreshUiState()
+                            },
+                            onToggleWebAutoSave = { enabled ->
+                                store.setWebAutoSaveEnabled(enabled)
+                                refreshUiState()
+                            },
+                            onUpgradeGuestAccount = { username, password ->
+                                handleUpgradeGuestAccount(username, password)
+                            },
+                            onOpenLedger = {
+                                selectedTab = 0
                             },
                             onPickFolder = {
                                 pickFolderLauncher.launch(null)
@@ -609,6 +635,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun handleUpgradeGuestAccount(username: String, password: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val (ok, detail) = SlipLedgerApi.upgradeGuestAccount(store, username, password)
+            withContext(Dispatchers.Main) {
+                if (ok) {
+                    val baseUrl = store.getApiBaseUrl()
+                    val cookieManager = CookieManager.getInstance()
+                    cookieManager.setCookie(baseUrl, "$detail; Path=/; Secure; SameSite=Lax")
+                    cookieManager.flush()
+                    webReloadToken++
+                    refreshUiState()
+                    showToast("ตั้งชื่อผู้ใช้ @${username.trim().lowercase()} แล้ว")
+                } else {
+                    showToast(detail)
+                }
+            }
+        }
+    }
+
     private fun handleLogout() {
         lifecycleScope.launch(Dispatchers.IO) {
             SlipLedgerApi.logout(store)
@@ -713,7 +758,9 @@ class MainActivity : ComponentActivity() {
             lastScanMs = store.getLastScanTimestampMs(),
             signInRequired = !SlipLedgerApi.hasSession(store),
             pendingUploads = store.getPendingUploads().size,
-            accountLabel = store.getAccountLabel()
+            accountLabel = store.getAccountLabel(),
+            accountProvider = store.getAccountProvider(),
+            webAutoSave = store.isWebAutoSaveEnabled()
         )
     }
 
@@ -937,6 +984,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val KEY_SELECTED_TAB = "selected_tab"
         const val WEB_NAVIGATION_WAIT_MS = 8_000L
         val shareScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }

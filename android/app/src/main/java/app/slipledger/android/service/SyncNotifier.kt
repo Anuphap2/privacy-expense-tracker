@@ -62,7 +62,12 @@ object SyncNotifier {
 
     /** "โอนให้ ร้านกาแฟ" reads better as just the name next to an amount. */
     private fun displayName(payload: ParsedTransactionPayload): String =
-        payload.note.removePrefix("โอนให้ ").removePrefix("รับเงินจาก ").ifBlank { payload.category }
+        payload.note
+            .removePrefix("โอนให้ ")
+            .removePrefix("รับเงินจาก ")
+            .removePrefix("จ่ายให้ ")
+            .removePrefix("ชำระให้ ")
+            .ifBlank { payload.category }
 
     private fun openAppIntent(context: Context): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -120,7 +125,7 @@ object SyncNotifier {
             TransactionUploader.SOURCE_PENDING -> "จากคิวที่ค้างไว้"
             else -> "จากสลิป"
         }
-        val category = if (payload.type == "expense" && payload.category == "ทั่วไป") {
+        val category = if (payload.type == "expense" && (payload.category == "ทั่วไป" || payload.category == "อื่นๆ" || payload.category.isBlank())) {
             "แตะเพื่อเลือกหมวด"
         } else {
             "หมวด${payload.category}"
@@ -128,7 +133,7 @@ object SyncNotifier {
         val body = if (payload.type == "income") {
             "จดรายรับแล้ว $sourceLabel"
         } else {
-            "จดแล้ว $sourceLabel, $category"
+            "จดแล้ว $sourceLabel · $category"
         }
         post(
             context,

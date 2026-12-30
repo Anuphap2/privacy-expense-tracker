@@ -55,9 +55,12 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
                 )
             )
 
+            val expense = snapshot?.monthExpense ?: 0.0
             val income = snapshot?.monthIncome ?: 0.0
             val balance = snapshot?.monthBalance ?: 0.0
             val isOver = balance < 0.0
+            val showDecimals = maxOf(expense, income, abs(balance)) < 10_000.0 &&
+                (expense % 1.0 != 0.0 || income % 1.0 != 0.0 || balance % 1.0 != 0.0)
 
             if (snapshot == null) {
                 views.setTextViewText(R.id.widget_monthly_label, "DogSearch · แตะเพื่อเข้าสู่ระบบ")
@@ -70,12 +73,12 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
                 )
                 views.setTextViewText(
                     R.id.widget_monthly_expense,
-                    WidgetUpdater.formatBaht(snapshot.monthExpense)
+                    WidgetUpdater.formatBaht(expense, decimals = showDecimals)
                 )
             }
             views.setTextViewText(
                 R.id.widget_monthly_income,
-                WidgetUpdater.formatBaht(income, decimals = false)
+                WidgetUpdater.formatBaht(income, decimals = showDecimals)
             )
             views.setTextViewText(
                 R.id.widget_monthly_balance_label,
@@ -83,7 +86,7 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             )
             views.setTextViewText(
                 R.id.widget_monthly_balance,
-                (if (isOver) "-" else "") + WidgetUpdater.formatBaht(abs(balance), decimals = false)
+                (if (isOver) "-" else "") + WidgetUpdater.formatBaht(abs(balance), decimals = showDecimals)
             )
             views.setTextColor(
                 R.id.widget_monthly_balance,

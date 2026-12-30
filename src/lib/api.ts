@@ -50,7 +50,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     const message =
       typeof payload.error === "string"
         ? payload.error
-        : `คำขอล้มเหลว (${response.status})`;
+        : `เกิดข้อผิดพลาด (รหัส ${response.status}) ลองใหม่อีกครั้ง`;
     throw new ApiError(
       message,
       response.status,

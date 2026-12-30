@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">DogSearch</string>
-    <string name="notification_service_label">DogSearch ดักแจ้งเตือนธนาคาร</string>
+    <string name="notification_service_label">DogSearch อ่านแจ้งเตือนยอดเงินธนาคาร</string>
     <string name="widget_daily_budget_name">DogSearch งบวันนี้</string>
     <string name="widget_daily_budget_desc">ดูว่าวันนี้ใช้ได้อีกเท่าไรจากหน้าจอโฮม</string>
     <string name="widget_monthly_summary_name">DogSearch สรุปเดือนนี้</string>

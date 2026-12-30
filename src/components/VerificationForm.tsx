@@ -116,11 +116,11 @@ export function VerificationForm({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-[17px] font-semibold">
-            {activeSlip.parsed.amount === null ? "อ่านยอดเงินไม่ออก" : "ตรวจแล้วกดบันทึก"}
+            {activeSlip.parsed.amount === null ? "ไม่พบยอดเงินในสลิป" : "ตรวจแล้วกดบันทึก"}
           </h2>
           <p className="text-[15px] text-[var(--text-muted)]">
-            {activeSlip.parsed.amount === null ? "ดูในรูปแล้วใส่ยอดให้หน่อย" : "แก้ได้ถ้าตรงไหนไม่ถูก"}
-            {queueCount > 1 && ` เหลือ ${queueCount} ใบ`}
+            {activeSlip.parsed.amount === null ? "ดูจากรูปแล้วกรอกยอดเองได้เลย" : "แก้ได้ถ้าตรงไหนไม่ถูก"}
+            {queueCount > 1 && ` · เหลือ ${queueCount} ใบ`}
           </p>
         </div>
         <button type="button" onClick={onSkipSlip} disabled={submitting} className="btn btn-text -mt-1 -mr-1">
@@ -168,7 +168,7 @@ export function VerificationForm({
           </div>
           <div>
             <label htmlFor="tx-note" className="label">
-              จ่ายให้ใคร หรือค่าอะไร
+              {type === "income" ? "ได้จากใคร" : "จ่ายให้ใคร หรือค่าอะไร"}
             </label>
             <input
               id="tx-note"

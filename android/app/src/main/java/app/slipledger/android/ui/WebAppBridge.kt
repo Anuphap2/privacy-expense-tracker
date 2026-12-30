@@ -17,7 +17,9 @@ class WebAppBridge(
     private val onRefreshSync: () -> Unit,
     private val onDataChanged: () -> Unit,
     private val onWebNavReady: () -> Unit,
-    private val onOpenExternalAuth: (String) -> Unit
+    private val onOpenExternalAuth: (String) -> Unit,
+    private val isAutoSaveEnabled: () -> Boolean,
+    private val onAutoSaveChanged: (Boolean) -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -69,6 +71,14 @@ class WebAppBridge(
         }
     }
 
+    @JavascriptInterface
+    fun getAutoSave(): Boolean = isAutoSaveEnabled()
+
+    @JavascriptInterface
+    fun setAutoSave(enabled: Boolean) {
+        mainHandler.post { onAutoSaveChanged(enabled) }
+    }
+
     companion object {
         const val JS_NAME = "DogSearchApp"
 
@@ -82,5 +92,8 @@ class WebAppBridge(
 
         fun themeScript(dark: Boolean): String =
             "window.dispatchEvent(new CustomEvent('dogsearch:theme',{detail:'${if (dark) "dark" else "light"}'}))"
+
+        fun autoSaveScript(enabled: Boolean): String =
+            "window.dispatchEvent(new CustomEvent('dogsearch:autosave',{detail:$enabled}))"
     }
 }

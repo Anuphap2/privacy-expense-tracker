@@ -3,6 +3,7 @@ import {
   CalendarClock,
   ChevronLeft,
   ChevronRight,
+  Download,
   FolderPlus,
   LockOpen,
   LogOut,
@@ -78,6 +79,8 @@ interface FolderWatcherModalProps {
   onPendingPermissionChange: (folders: PendingPermissionFolder[]) => void;
   reconnectTrigger: number;
   onNewSlipsDetected: (files: File[], sourceLabel: string) => void;
+  onExportCsv?: () => void;
+  canExportCsv?: boolean;
   onNotify: (variant: ToastVariant, title: string, description?: string) => void;
 }
 
@@ -98,6 +101,8 @@ export function FolderWatcherPanel({
   onPendingPermissionChange,
   reconnectTrigger,
   onNewSlipsDetected,
+  onExportCsv,
+  canExportCsv = false,
   onNotify,
 }: FolderWatcherModalProps) {
   const [folders, setFolders] = useState<WatchedFolderRecord[]>([]);
@@ -126,7 +131,7 @@ export function FolderWatcherPanel({
   async function handleUpgradeSubmit(event: FormEvent) {
     event.preventDefault();
     if (!upgradeUsername.trim() || !upgradePassword) {
-      setUpgradeError("ใส่ชื่อผู้ใช้และรหัสผ่านให้ครบนะ");
+      setUpgradeError("ใส่ชื่อผู้ใช้และรหัสผ่านให้ครบ");
       return;
     }
     setUpgrading(true);
@@ -525,7 +530,7 @@ export function FolderWatcherPanel({
     if (files.length === 0) {
       onNotify(
         "warning",
-        "มือถือไม่ส่งไฟล์จากโฟลเดอร์กลับมา",
+        "เบราว์เซอร์ไม่รองรับการเลือกทั้งโฟลเดอร์",
         'กดปุ่ม "เพิ่มสลิป" หน้าแรกเพื่อเลือกหลายรูปจากอัลบั้มแทนได้เลย'
       );
       return;
@@ -587,7 +592,7 @@ export function FolderWatcherPanel({
                       ? `@${user.username}`
                       : user.provider === "guest"
                         ? "สมุดบัญชีเฉพาะเครื่องนี้"
-                        : "เจ้าของบัญชี (PIN)"}
+                        : "เข้าใช้งานด้วยรหัส PIN"}
                 </p>
               </div>
             </div>
@@ -599,7 +604,7 @@ export function FolderWatcherPanel({
                 className="btn btn-surface mt-3 w-full"
               >
                 <UserRoundCheck className="h-[18px] w-[18px]" aria-hidden="true" />
-                ตั้งชื่อผู้ใช้เพื่อเปิดดูเครื่องอื่น
+                ตั้งชื่อผู้ใช้เพื่อซิงก์กับเครื่องอื่น
               </button>
             )}
 
@@ -711,8 +716,8 @@ export function FolderWatcherPanel({
             <h3 className="text-[17px] font-semibold">โฟลเดอร์สลิป</h3>
             <p className="text-[15px] text-[var(--text-muted)]">
               {fsApiSupported
-                ? "เลือกครั้งเดียว มีสลิปใหม่เมื่อไรแอพจดให้เอง"
-                : "เบราว์เซอร์นี้เฝ้าโฟลเดอร์เองไม่ได้ ต้องเลือกทีละครั้ง หรือติดตั้ง DogSearch ไว้หน้าโฮมแล้วแชร์สลิปจากแอพธนาคารเข้ามา"}
+                ? "เลือกครั้งเดียว มีสลิปใหม่เมื่อไรแอปจดให้เอง"
+                : "เบราว์เซอร์นี้เฝ้าโฟลเดอร์อัตโนมัติไม่ได้ เลือกสลิปทีละรอบ หรือเพิ่ม DogSearch ไว้หน้าโฮมเพื่อแชร์สลิปจากแอปธนาคารแทน"}
             </p>
           </div>
 
@@ -727,7 +732,7 @@ export function FolderWatcherPanel({
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[15px] font-medium">{folder.label}</p>
                         <p className="text-[13px] text-[var(--text-muted)]">
-                          {folder.lastKnownCount.toLocaleString("th-TH")} รูป{" "}
+                          {folder.lastKnownCount.toLocaleString("th-TH")} รูป ·{" "}
                           {!granted ? "ต้องอนุญาตอีกครั้ง" : folder.autoWatch ? "กำลังเฝ้าดู" : "หยุดไว้"}
                         </p>
                       </div>
@@ -888,6 +893,20 @@ export function FolderWatcherPanel({
         </section>
 
         <section className="space-y-1 border-t border-[var(--border-hairline)] pt-3">
+          {onExportCsv && (
+            <button
+              type="button"
+              disabled={!canExportCsv}
+              onClick={() => {
+                onExportCsv();
+                onClose();
+              }}
+              className="btn w-full text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
+            >
+              <Download className="h-5 w-5" aria-hidden="true" />
+              ส่งออกรายการเดือนนี้เป็น CSV
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -911,8 +930,8 @@ export function FolderWatcherPanel({
             </button>
           ) : (
             <div role="group" aria-label="ยืนยันลบข้อมูลทั้งหมด" className="rounded-2xl bg-[var(--expense-tint)] p-4">
-              <p className="text-[15px] font-semibold text-[var(--expense-ink)]">ลบทุกรายการของทุกเดือน?</p>
-              <p className="mt-0.5 text-[15px]">ลบแล้วเอากลับมาไม่ได้</p>
+              <p className="text-[15px] font-semibold text-[var(--expense-ink)]">ลบรายการทั้งหมดไหม</p>
+              <p className="mt-0.5 text-[15px]">รายการของทุกเดือนจะถูกลบและกู้คืนไม่ได้</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"

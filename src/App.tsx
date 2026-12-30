@@ -3,6 +3,7 @@ import {
   ChartColumn,
   ChevronLeft,
   ChevronRight,
+  Download,
   FolderSync,
   ImagePlus,
   LogOut,
@@ -27,6 +28,7 @@ import {
   updateTransaction,
 } from "./lib/api";
 import { lookupRememberedCategory } from "./lib/categoryMemory";
+import { downloadTransactionsCsv } from "./lib/csvExport";
 import {
   formatBaht,
   formatBahtShort,
@@ -65,7 +67,7 @@ import {
   type PendingPermissionFolder,
 } from "./components/FolderWatcherPanel";
 import { LoginScreen } from "./components/LoginScreen";
-import { QuickCategorizeModal } from "./components/QuickCategorizeModal";
+import { QuickCategorizeModal, type UndoAssignmentBatch } from "./components/QuickCategorizeModal";
 import { QuickEntryModal } from "./components/QuickEntryModal";
 import { SpendingCharts } from "./components/SpendingCharts";
 import { ToastContainer, type ToastItem, type ToastVariant } from "./components/ToastContainer";
@@ -77,6 +79,10 @@ const AUTO_SAVE_STORAGE_KEY = "slipledger-auto-save-v1";
 
 function loadInitialAutoSave(): boolean {
   try {
+    const native = getNativeApp();
+    if (native?.getAutoSave) {
+      return Boolean(native.getAutoSave());
+    }
     const raw = window.localStorage.getItem(AUTO_SAVE_STORAGE_KEY);
     if (raw === "false") return false;
   } catch {
@@ -226,6 +232,21 @@ export function App() {
       setToasts((prev) => prev.filter((item) => item.id !== id));
       toastTimerRef.current = null;
     }, durationMs);
+  }, []);
+
+  const pauseToastTimer = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+  }, []);
+
+  const resumeToastTimer = useCallback(() => {
+    if (toastTimerRef.current !== null) return;
+    toastTimerRef.current = window.setTimeout(() => {
+      setToasts([]);
+      toastTimerRef.current = null;
+    }, 2400);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -385,6 +406,22 @@ export function App() {
 
   useEffect(() => onNativeThemeChange(setTheme), []);
 
+  useEffect(() => {
+    const onNativeAutoSave = (event: Event) => {
+      const enabled = (event as CustomEvent<unknown>).detail;
+      if (typeof enabled === "boolean") {
+        setAutoSave(enabled);
+        try {
+          window.localStorage.setItem(AUTO_SAVE_STORAGE_KEY, String(enabled));
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener("dogsearch:autosave", onNativeAutoSave);
+    return () => window.removeEventListener("dogsearch:autosave", onNativeAutoSave);
+  }, []);
+
   // The Android app uploads in the background with this session
   useEffect(() => {
     if (authState === "authenticated") {
@@ -520,6 +557,7 @@ export function App() {
       } catch {
         // ignore storage errors
       }
+      getNativeApp()?.setAutoSave?.(next);
       return next;
     });
   }, []);
@@ -693,7 +731,7 @@ export function App() {
           pushToast(
             "success",
             `บันทึกแล้ว ${savedCount} ใบ (${formatBaht(savedAmountSum)})`,
-            notes.length > 0 ? notes.join(", ") : undefined
+            notes.length > 0 ? notes.join(" · ") : undefined
           );
         } else if (duplicateCount > 0 && queuedCount === 0) {
           pushToast("warning", `สลิปซ้ำ ${duplicateCount} ใบ (ข้ามแล้ว)`);
@@ -909,6 +947,51 @@ export function App() {
     }
   }
 
+  async function handleUndoQuickAssign(batch: UndoAssignmentBatch) {
+    const map = new Map(batch.items.map((item) => [item.id, item]));
+    loadRequestRef.current += 1;
+    pendingAssignsRef.current += 1;
+    setTransactions((prev) =>
+      prev.map((tx) => {
+        const orig = map.get(tx.id);
+        return orig
+          ? { ...tx, category: orig.previousCategory, category_confirmed: orig.previousConfirmed }
+          : tx;
+      })
+    );
+    try {
+      await Promise.all(
+        batch.items.map((item) =>
+          updateTransaction(item.id, {
+            category: item.previousCategory,
+            category_confirmed: item.previousConfirmed === 1,
+          })
+        )
+      );
+      pushToast("info", `ย้อนกลับ "${batch.label}" แล้ว`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        signOutLocally();
+        return;
+      }
+      pushToast("error", "ย้อนกลับไม่สำเร็จ", err instanceof Error ? err.message : undefined);
+    } finally {
+      pendingAssignsRef.current -= 1;
+      if (pendingAssignsRef.current === 0) {
+        void loadMonthData(month, true);
+      }
+    }
+  }
+
+  const handleExportCsv = useCallback(() => {
+    if (transactions.length === 0) {
+      pushToast("info", "เดือนนี้ยังไม่มีรายการให้ส่งออก");
+      return;
+    }
+    downloadTransactionsCsv(month, transactions);
+    pushToast("success", `ส่งออก CSV เดือน ${formatMonthLabel(month)} แล้ว`);
+  }, [month, pushToast, transactions]);
+
   function handleSelectBreakdownCategory(category: string | null) {
     setActiveCategoryFilter(category);
     if (!isDesktop && category !== null) setView("home");
@@ -986,27 +1069,45 @@ export function App() {
   };
   const pickSlips = () => slipInputRef.current?.click();
 
+  const currentMonth = getCurrentMonthValue();
+  const isViewingCurrentMonth = month === currentMonth;
+
   const monthSwitcher = (
-    <div className="flex items-center">
-      <button
-        type="button"
-        onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
-        aria-label="เดือนก่อนหน้า"
-        className="icon-btn"
-      >
-        <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-      </button>
-      <h2 className="min-w-32 text-center text-[17px] font-semibold" aria-live="polite">
-        {formatMonthLabel(month)}
-      </h2>
-      <button
-        type="button"
-        onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
-        aria-label="เดือนถัดไป"
-        className="icon-btn"
-      >
-        <ChevronRight className="h-5 w-5" aria-hidden="true" />
-      </button>
+    <div className="flex items-center gap-1">
+      <div className="flex items-center">
+        <button
+          type="button"
+          onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
+          aria-label="เดือนก่อนหน้า"
+          className="icon-btn"
+        >
+          <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+        </button>
+        <h2 className="min-w-28 text-center text-[17px] font-semibold" aria-live="polite">
+          {formatMonthLabel(month)}
+        </h2>
+        <button
+          type="button"
+          onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
+          aria-label="เดือนถัดไป"
+          className="icon-btn"
+        >
+          <ChevronRight className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+      {!isViewingCurrentMonth && (
+        <button
+          type="button"
+          onClick={() => setMonth(currentMonth)}
+          className={`inline-flex min-h-9 items-center rounded-full px-3 text-[12px] font-semibold transition-opacity hover:opacity-90 ${
+            isDesktop
+              ? "bg-[var(--accent-tint)] text-[var(--accent-ink)]"
+              : "bg-[var(--hero-raised)] text-[var(--hero-ink)]"
+          }`}
+        >
+          เดือนนี้
+        </button>
+      )}
     </div>
   );
 
@@ -1033,6 +1134,7 @@ export function App() {
       unavailable={txError !== null}
       ocrProcessing={ocrProcessing}
       onEditBudget={() => setBudgetOpen(true)}
+      onOpenSummary={!isDesktop && view === "home" ? () => switchView("summary") : undefined}
       fullBleed={!isDesktop}
       topBar={
         isDesktop ? undefined : (
@@ -1093,9 +1195,13 @@ export function App() {
         <button
           type="button"
           onClick={() => setQuickCategorizeOpen(true)}
-          className="flex min-h-12 w-full items-center gap-3 rounded-2xl bg-[var(--warn-tint)] px-4 py-2.5 text-left text-[15px] font-medium text-[var(--warn)] transition-opacity hover:opacity-90"
+          style={{ background: "var(--warn-bg)" }}
+          className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-[var(--warn-border)] px-4 py-2.5 text-left text-[15px] font-medium text-[var(--warn)] transition-opacity hover:opacity-90"
         >
-          <span className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full bg-[var(--action)] px-1.5 font-semibold text-[var(--action-ink)]">
+          <span
+            style={{ background: "var(--action-bg)" }}
+            className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-1.5 font-semibold text-[var(--action-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]"
+          >
             {formatCount(uncategorizedItems.length)}
           </span>
           <span className="flex-1">รายการรอเลือกหมวด</span>
@@ -1129,6 +1235,8 @@ export function App() {
         onChangeCategoryFilter={setActiveCategoryFilter}
         onRetry={() => void loadMonthData(month)}
         onSelectTransaction={setSelectedTx}
+        onPickSlips={pickSlips}
+        onQuickEntry={() => setQuickEntryOpen(true)}
       />
     </>
   );
@@ -1163,10 +1271,22 @@ export function App() {
         onSelectMonth={setMonth}
       />
       <CategoryBreakdown
+        month={month}
         transactions={transactions}
         activeCategory={activeCategoryFilter}
         onSelectCategory={handleSelectBreakdownCategory}
+        onOpenQuickCategorize={
+          uncategorizedItems.length > 0 ? () => setQuickCategorizeOpen(true) : undefined
+        }
       />
+      {transactions.length > 0 && (
+        <div className="border-t border-[var(--border-hairline)] pt-4">
+          <button type="button" onClick={handleExportCsv} className="btn btn-quiet w-full">
+            <Download className="h-[18px] w-[18px]" aria-hidden="true" />
+            ส่งออก CSV ({formatMonthLabel(month)})
+          </button>
+        </div>
+      )}
     </div>
   );
 
@@ -1222,28 +1342,6 @@ export function App() {
               </div>
               {monthSwitcher}
               <div className="flex items-center gap-1">
-                {authUser && showSettings && (
-                  <button
-                    type="button"
-                    onClick={openSettings}
-                    aria-label={`บัญชี ${authUser.name}`}
-                    className="mr-1 inline-flex h-10 max-w-44 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pr-3 pl-1.5 text-[13px] font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
-                  >
-                    {authUser.avatarUrl ? (
-                      <img
-                        src={authUser.avatarUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="h-7 w-7 shrink-0 rounded-full object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[12px] font-bold text-white">
-                        {getAvatarInitial(authUser.name)}
-                      </span>
-                    )}
-                    <span className="truncate">{authUser.name}</span>
-                  </button>
-                )}
                 {refreshButton}
                 <button
                   type="button"
@@ -1262,13 +1360,28 @@ export function App() {
                     type="button"
                     onClick={openSettings}
                     aria-label={
-                      activeFolderCount > 0 ? `ตั้งค่า กำลังเฝ้า ${activeFolderCount} โฟลเดอร์` : "ตั้งค่า"
+                      activeFolderCount > 0
+                        ? `บัญชีและตั้งค่า กำลังเฝ้า ${activeFolderCount} โฟลเดอร์`
+                        : "บัญชีและตั้งค่า"
                     }
-                    className="icon-btn relative"
+                    className="relative inline-flex min-h-11 max-w-48 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pr-3.5 pl-1.5 text-[13px] font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
                   >
-                    <Settings className="h-5 w-5" aria-hidden="true" />
+                    {authUser?.avatarUrl ? (
+                      <img
+                        src={authUser.avatarUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="h-7 w-7 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[12px] font-bold text-white">
+                        {getAvatarInitial(authUser?.name ?? "D")}
+                      </span>
+                    )}
+                    <span className="truncate">{authUser?.name ?? "ตั้งค่า"}</span>
+                    <Settings className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                     {activeFolderCount > 0 && (
-                      <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full border-2 border-[var(--bg-surface)] bg-[var(--accent-text)]" />
+                      <span className="absolute top-1 right-1 h-2.5 w-2.5 rounded-full border-2 border-[var(--bg-surface)] bg-[var(--accent-text)]" />
                     )}
                   </button>
                 )}
@@ -1284,29 +1397,36 @@ export function App() {
             </div>
           </header>
 
-          <main className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-6 px-6 py-6">
+          <main className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-6 px-6 py-6">
             <div className="panel pt-4 pb-3">{ledger}</div>
             <aside className="space-y-4">
               {hero}
               {!txError && (
                 <div className="panel grid grid-cols-3 divide-x divide-[var(--border-hairline)] px-1 py-3">
-                  <div className="px-3">
+                  <div className="min-w-0 px-3">
                     <p className="text-[12px] text-[var(--text-muted)]">รับเดือนนี้</p>
-                    <p className="mt-0.5 truncate text-[15px] font-semibold text-[var(--income)]">
+                    <p
+                      title={loadingTx ? undefined : formatBaht(summary.income)}
+                      className="mt-0.5 truncate text-[15px] font-semibold text-[var(--income)]"
+                    >
                       {loadingTx ? "–" : formatBahtShort(summary.income)}
                     </p>
                   </div>
-                  <div className="px-3">
+                  <div className="min-w-0 px-3">
                     <p className="text-[12px] text-[var(--text-muted)]">จ่ายเดือนนี้</p>
-                    <p className="mt-0.5 truncate text-[15px] font-semibold text-[var(--text-ink)]">
+                    <p
+                      title={loadingTx ? undefined : formatBaht(summary.expense)}
+                      className="mt-0.5 truncate text-[15px] font-semibold text-[var(--text-ink)]"
+                    >
                       {loadingTx ? "–" : formatBahtShort(summary.expense)}
                     </p>
                   </div>
-                  <div className="px-3">
+                  <div className="min-w-0 px-3">
                     <p className="text-[12px] text-[var(--text-muted)]">
                       {summary.balance < 0 ? "เกินรายรับ" : "คงเหลือ"}
                     </p>
                     <p
+                      title={loadingTx ? undefined : formatBaht(summary.balance)}
                       className={`mt-0.5 truncate text-[15px] font-semibold ${
                         summary.balance < 0 ? "text-[var(--expense-ink)]" : "text-[var(--text-ink)]"
                       }`}
@@ -1339,6 +1459,10 @@ export function App() {
         </>
       ) : (
         <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-[var(--hero)]"
+          />
           <main className="flex min-h-dvh flex-col bg-[var(--bg-surface)] pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
             <h1 className="sr-only">DogSearch</h1>
             {hero}
@@ -1349,8 +1473,8 @@ export function App() {
 
           <nav
             aria-label="เมนูหลัก"
-            style={{ boxShadow: "var(--nav-shadow)" }}
-            className="fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
+            style={{ boxShadow: "var(--nav-shadow)", backgroundColor: "var(--nav-surface)" }}
+            className="fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t border-[var(--border-hairline)] pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
           >
             <div
               className={`mx-auto grid max-w-lg items-end px-2 pt-2 pb-2 ${
@@ -1388,8 +1512,11 @@ export function App() {
                 className="group flex min-w-0 flex-col items-center justify-end gap-1 text-[11px] font-semibold text-[var(--text-ink)] disabled:opacity-50"
               >
                 <span
-                  className="-mt-4 flex h-12 w-14 items-center justify-center rounded-2xl bg-[var(--action)] text-[var(--action-ink)] ring-[3px] ring-[var(--bg-surface)] transition-transform duration-150 group-active:scale-95"
-                  style={{ boxShadow: "var(--lift-shadow)" }}
+                  className="-mt-4 flex h-12 w-14 items-center justify-center rounded-2xl text-[var(--action-ink)] ring-[3px] ring-[var(--bg-surface)] transition-transform duration-150 group-active:scale-95"
+                  style={{
+                    background: "var(--action-bg)",
+                    boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.4), var(--lift-shadow)",
+                  }}
                 >
                   <ImagePlus className="h-[22px] w-[22px]" strokeWidth={2.2} aria-hidden="true" />
                 </span>
@@ -1398,6 +1525,7 @@ export function App() {
               <NavButton
                 label="จดเอง"
                 active={quickEntryOpen}
+                isDialogTrigger
                 onClick={() => setQuickEntryOpen(true)}
                 icon={
                   <PencilLine
@@ -1411,6 +1539,8 @@ export function App() {
                 <NavButton
                   label="ตั้งค่า"
                   active={foldersOpen}
+                  isDialogTrigger
+                  badgeDot={activeFolderCount > 0}
                   onClick={openSettings}
                   icon={
                     <Settings
@@ -1446,6 +1576,8 @@ export function App() {
         uncategorizedItems={uncategorizedItems}
         onClose={() => setQuickCategorizeOpen(false)}
         onAssignCategory={(ids, category) => void handleQuickAssignCategory(ids, category)}
+        onUndoAssignment={(batch) => void handleUndoQuickAssign(batch)}
+        onEditTransaction={(tx) => setSelectedTx(tx)}
       />
 
       {!nativeApp && (
@@ -1466,6 +1598,8 @@ export function App() {
           onPendingPermissionChange={setPendingFolders}
           reconnectTrigger={folderReconnectTrigger}
           onNewSlipsDetected={handleFilesSelected}
+          onExportCsv={handleExportCsv}
+          canExportCsv={transactions.length > 0}
           onNotify={pushToast}
         />
       )}
@@ -1479,7 +1613,12 @@ export function App() {
         onDelete={handleDeleteTransaction}
       />
 
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onPause={pauseToastTimer}
+        onResume={resumeToastTimer}
+      />
     </div>
   );
 }
@@ -1488,27 +1627,45 @@ interface NavButtonProps {
   label: string;
   icon: ReactNode;
   active?: boolean;
+  isDialogTrigger?: boolean;
+  badgeDot?: boolean;
   onClick: () => void;
 }
 
-function NavButton({ label, icon, active = false, onClick }: NavButtonProps) {
+function NavButton({
+  label,
+  icon,
+  active = false,
+  isDialogTrigger = false,
+  badgeDot = false,
+  onClick,
+}: NavButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-current={active ? "page" : undefined}
+      aria-current={!isDialogTrigger && active ? "page" : undefined}
+      aria-haspopup={isDialogTrigger ? "dialog" : undefined}
+      aria-expanded={isDialogTrigger ? active : undefined}
       className={`group flex min-h-12 min-w-0 flex-col items-center justify-end gap-1 rounded-xl text-[11px] transition-colors ${
         active ? "font-bold text-[var(--accent-text)]" : "font-medium text-[var(--text-muted)]"
       }`}
     >
       <span
-        className={`flex h-8 w-13 items-center justify-center rounded-full transition-colors duration-150 ${
+        style={active ? { background: "var(--accent-tint-bg)" } : undefined}
+        className={`relative flex h-8 w-13 items-center justify-center rounded-full transition-colors duration-150 ${
           active
-            ? "bg-[var(--accent-tint)] text-[var(--accent-ink)]"
+            ? "text-[var(--accent-ink)]"
             : "text-[var(--text-muted)] group-hover:bg-[var(--bg-subtle)]"
         }`}
       >
         {icon}
+        {badgeDot && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1 right-2.5 h-2 w-2 rounded-full bg-[var(--accent-text)]"
+          />
+        )}
       </span>
       <span className="leading-none">{label}</span>
     </button>

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { KeyRound, Moon, Settings, Sparkles, Sun, UserRound } from "lucide-react";
+import { ArrowRight, KeyRound, Moon, ScanText, Settings, ShieldCheck, Sun, UserRound, Wallet } from "lucide-react";
 import {
   loginWithAccount,
   loginWithPassword,
@@ -104,7 +104,7 @@ export function LoginScreen({
   async function handleAccountSubmit(event: FormEvent) {
     event.preventDefault();
     if (!username.trim() || !password) {
-      setError("ใส่ชื่อผู้ใช้และรหัสผ่านก่อนนะ");
+      setError("ใส่ชื่อผู้ใช้และรหัสผ่านให้ครบ");
       return;
     }
     setSubmitting(true);
@@ -126,7 +126,7 @@ export function LoginScreen({
   async function handlePinSubmit(event: FormEvent) {
     event.preventDefault();
     if (!pin.trim()) {
-      setError("ใส่รหัสผ่านก่อนนะ");
+      setError("ใส่รหัส PIN ก่อน");
       return;
     }
     setSubmitting(true);
@@ -143,7 +143,7 @@ export function LoginScreen({
   }
 
   return (
-    <div className="on-hero flex min-h-dvh flex-col bg-[var(--hero)] text-[var(--hero-ink)]">
+    <div className="on-hero hero-surface flex min-h-dvh flex-col text-[var(--hero-ink)]">
       <div className="flex justify-end gap-1 px-3 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <button
           type="button"
@@ -161,7 +161,7 @@ export function LoginScreen({
           <button
             type="button"
             onClick={() => nativeApp.openAutoSync()}
-            aria-label="ตั้งค่าแอพ"
+            aria-label="ตั้งค่าแอป"
             className="icon-btn"
           >
             <Settings className="h-5 w-5" aria-hidden="true" />
@@ -169,15 +169,30 @@ export function LoginScreen({
         )}
       </div>
 
-      <div className="flex flex-1 flex-col justify-end sm:items-center sm:justify-center sm:p-6">
-        <div className="w-full sm:max-w-[400px]">
-          <div className="flex items-end justify-between gap-4 px-6 sm:px-7">
-            <div className="pb-6">
-              <h1 className="text-[34px] leading-tight font-bold tracking-tight">DogSearch</h1>
-              <p className="mt-1 text-[15px] text-[var(--hero-muted)]">
-                จดรายรับรายจ่ายจากสลิป อ่านบนเครื่อง 100%
-              </p>
-            </div>
+      <div className="flex flex-1 flex-col pt-4 sm:items-center sm:justify-center sm:p-6">
+        <div className="flex w-full flex-1 flex-col sm:max-w-[400px] sm:flex-initial">
+          <div className="px-6 pb-5 sm:px-7">
+            <h1 className="text-[34px] leading-tight font-bold tracking-tight">DogSearch</h1>
+            <p className="mt-1 text-[15px] text-[var(--hero-muted)]">
+              จดรายรับรายจ่ายจากสลิปธนาคาร อ่านในเครื่องไม่ส่งรูปขึ้นเซิร์ฟเวอร์
+            </p>
+            <ul className="mt-4 flex flex-wrap gap-2 text-[12px] font-medium text-[var(--hero-ink)]">
+              <li className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hero-border)] bg-[var(--hero-raised)] px-3 py-1.5 backdrop-blur-xs">
+                <ScanText className="h-3.5 w-3.5 opacity-90" aria-hidden="true" />
+                อ่านสลิปในเครื่อง
+              </li>
+              <li className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hero-border)] bg-[var(--hero-raised)] px-3 py-1.5 backdrop-blur-xs">
+                <ShieldCheck className="h-3.5 w-3.5 opacity-90" aria-hidden="true" />
+                ไม่เก็บรูปบนคลาวด์
+              </li>
+              <li className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hero-border)] bg-[var(--hero-raised)] px-3 py-1.5 backdrop-blur-xs">
+                <Wallet className="h-3.5 w-3.5 opacity-90" aria-hidden="true" />
+                คุมงบรายวัน
+              </li>
+            </ul>
+          </div>
+
+          <div className="flex justify-end px-6 sm:px-7">
             <DogMascot
               mood={error ? "worried" : "happy"}
               size={108}
@@ -186,13 +201,13 @@ export function LoginScreen({
             />
           </div>
 
-          <main className="rounded-t-3xl bg-[var(--bg-surface)] px-6 pt-7 pb-[max(2.5rem,env(safe-area-inset-bottom))] text-[var(--text-ink)] sm:rounded-3xl sm:px-7 sm:pb-7">
+          <main className="flex-1 rounded-t-3xl bg-[var(--bg-surface)] px-6 pt-7 pb-[max(2.5rem,env(safe-area-inset-bottom))] text-[var(--text-ink)] sm:flex-initial sm:rounded-3xl sm:px-7 sm:pb-7 sm:shadow-[0_18px_40px_-14px_rgba(6,24,17,0.45)]">
             {!configured && (
               <p
                 role="alert"
                 className="mb-4 rounded-xl bg-[var(--warn-tint)] p-3.5 text-[15px] text-[var(--warn)]"
               >
-                เซิร์ฟเวอร์ยังไม่ได้ตั้งค่า <code className="font-semibold">JWT_SECRET</code>
+                ระบบเข้าสู่ระบบยังไม่พร้อมใช้งาน (ยังไม่ได้ตั้งค่า <code className="font-semibold">JWT_SECRET</code>)
               </p>
             )}
 
@@ -222,11 +237,11 @@ export function LoginScreen({
                   onClick={() => void handleGuestStart()}
                   className="btn btn-action w-full"
                 >
-                  <Sparkles className="h-[18px] w-[18px]" aria-hidden="true" />
-                  {submitting ? "กำลังเตรียมสมุดบัญชี" : "เริ่มใช้งานทันที (ไม่ต้องสมัคร)"}
+                  {submitting ? "กำลังเตรียมสมุดบัญชี" : "ใช้งานทันที (ไม่ต้องสมัคร)"}
+                  {!submitting && <ArrowRight className="h-[18px] w-[18px]" aria-hidden="true" />}
                 </button>
                 <p className="text-center text-[13px] text-[var(--text-muted)]">
-                  แยกสมุดบัญชีส่วนตัวให้เฉพาะเครื่องนี้ทันที ข้อมูลไม่ปนกับคนอื่น
+                  สร้างสมุดบัญชีส่วนตัวไว้บนเครื่องนี้ ตั้งชื่อผู้ใช้ทีหลังเพื่อซิงก์เครื่องอื่นได้
                 </p>
 
                 <div className="pt-2">
@@ -278,11 +293,12 @@ export function LoginScreen({
                     id="account-username"
                     type="text"
                     autoComplete="username"
-                    autoFocus
                     required
                     disabled={submitting || !configured}
                     value={username}
                     onChange={(event) => setUsername(event.target.value)}
+                    aria-invalid={error !== null}
+                    aria-describedby={error ? "login-error" : undefined}
                     placeholder="เช่น somchai"
                     className="field"
                   />
@@ -300,13 +316,17 @@ export function LoginScreen({
                     disabled={submitting || !configured}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
+                    aria-invalid={error !== null}
+                    aria-describedby={error ? "login-error" : undefined}
                     className="field"
                   />
                 </div>
 
                 <button type="submit" disabled={submitting || !configured} className="btn btn-primary w-full">
                   {submitting
-                    ? "กำลังดำเนินการ"
+                    ? accountMode === "register"
+                      ? "กำลังสร้างบัญชี"
+                      : "กำลังเข้าสู่ระบบ"
                     : accountMode === "register"
                       ? "สร้างบัญชีและเข้าใช้งาน"
                       : "เข้าสู่ระบบ"}
@@ -335,7 +355,6 @@ export function LoginScreen({
                     id="login-password"
                     type="password"
                     autoComplete="current-password"
-                    autoFocus
                     required
                     disabled={submitting || !configured}
                     value={pin}

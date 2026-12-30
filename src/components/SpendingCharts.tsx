@@ -1,5 +1,5 @@
-import { useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import type { AnalyticsResponse } from "../types";
 import { formatBahtShort, formatMonthLabel, formatNumber } from "../lib/format";
 
@@ -29,9 +29,15 @@ export function niceAxisMax(value: number): number {
   return Math.max(step * magnitude, 100);
 }
 
-function formatAxis(value: number, max: number): string {
+export function formatAxisTick(value: number, max: number): string {
+  if (value === 0) return "0";
   if (max < 10_000) return value.toLocaleString("en-US");
-  return value >= 1_000_000 ? `${value / 1_000_000}M` : `${value / 1_000}K`;
+  if (value >= 1_000_000) {
+    const m = value / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  const k = value / 1_000;
+  return `${Number.isInteger(k) ? k : k.toFixed(1)}K`;
 }
 
 interface BarPlotProps {
@@ -46,6 +52,8 @@ interface BarPlotProps {
 }
 
 function BarPlot({ label, columns, max, activeIndex, reference, onActive, onCommit }: BarPlotProps) {
+  const [lastPointerType, setLastPointerType] = useState<string>("mouse");
+
   const locate = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const index = Math.floor(((event.clientX - box.left) / box.width) * columns.length);
@@ -67,7 +75,7 @@ function BarPlot({ label, columns, max, activeIndex, reference, onActive, onComm
   return (
     <div className="flex gap-2 pt-2">
       <div
-        className="relative w-9 shrink-0 text-right text-[12px] leading-none text-[var(--text-muted)]"
+        className="relative w-11 shrink-0 text-right text-[12px] leading-none text-[var(--text-muted)]"
         style={{ height: PLOT_HEIGHT }}
         aria-hidden="true"
       >
@@ -77,7 +85,7 @@ function BarPlot({ label, columns, max, activeIndex, reference, onActive, onComm
             className="absolute right-0 -translate-y-1/2"
             style={{ top: (1 - ratio) * PLOT_HEIGHT }}
           >
-            {formatAxis(max * ratio, max)}
+            {formatAxisTick(max * ratio, max)}
           </span>
         ))}
       </div>
@@ -88,8 +96,16 @@ function BarPlot({ label, columns, max, activeIndex, reference, onActive, onComm
           tabIndex={0}
           aria-label={`${label} ใช้ปุ่มลูกศรซ้ายขวาเพื่อดูทีละช่อง`}
           onPointerMove={(event) => event.pointerType === "mouse" && onActive(locate(event))}
-          onPointerDown={(event) => onActive(locate(event))}
-          onClick={() => activeIndex !== null && onCommit?.(activeIndex)}
+          onPointerDown={(event) => {
+            setLastPointerType(event.pointerType);
+            onActive(locate(event));
+          }}
+          onClick={() => {
+            // Touch taps preview the month first; mouse clicks commit right away.
+            if (lastPointerType === "mouse" && activeIndex !== null) {
+              onCommit?.(activeIndex);
+            }
+          }}
           onKeyDown={handleKeyDown}
           className="relative cursor-pointer touch-pan-y rounded"
           style={{ height: PLOT_HEIGHT }}
@@ -107,9 +123,7 @@ function BarPlot({ label, columns, max, activeIndex, reference, onActive, onComm
                 key={column.key}
                 className={`flex h-full min-w-0 flex-1 items-end justify-center gap-[2px] ${
                   column.bars.length > 1 ? "px-[3px]" : "px-px"
-                } ${
-                  index === activeIndex ? "bg-[var(--bg-subtle)]" : ""
-                }`}
+                } ${index === activeIndex ? "bg-[var(--bg-subtle)]" : ""}`}
               >
                 {column.bars.map((bar, barIndex) => (
                   <div
@@ -131,7 +145,7 @@ function BarPlot({ label, columns, max, activeIndex, reference, onActive, onComm
             />
           )}
         </div>
-        <div className="mt-1.5 flex text-center text-[12px] text-[var(--text-muted)]" aria-hidden="true">
+        <div className="mt-1.5 flex text-center text-[11px] text-[var(--text-muted)]" aria-hidden="true">
           {columns.map((column) => (
             <span key={column.key} className="min-w-0 flex-1 whitespace-nowrap">
               <span className="relative left-1/2 inline-block -translate-x-1/2">{column.axisLabel}</span>
@@ -165,6 +179,15 @@ export function SpendingCharts({
   const [hoveredDay, setHoveredDay] = useState<number | null>(null);
   const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
 
+  // Clear stale bar selection whenever the user navigates to another month or year.
+  useEffect(() => {
+    setHoveredDay(null);
+  }, [selectedMonth]);
+
+  useEffect(() => {
+    setHoveredMonth(null);
+  }, [selectedYear]);
+
   const daily = analytics?.daily ?? [];
   const monthly = analytics?.monthly ?? [];
 
@@ -184,8 +207,8 @@ export function SpendingCharts({
         value: item.expense,
         color:
           dailyBudget !== null && item.expense > dailyBudget
-            ? "var(--chart-over)"
-            : "var(--chart-expense)",
+            ? "var(--chart-over-grad)"
+            : "var(--chart-expense-grad)",
       },
     ],
   }));
@@ -195,12 +218,13 @@ export function SpendingCharts({
   const activeMonth = hoveredMonth ?? (currentMonthIndex >= 0 ? currentMonthIndex : 0);
   const month = monthly[activeMonth];
   const monthlyMax = niceAxisMax(Math.max(...monthly.flatMap((item) => [item.income, item.expense]), 0));
+  // Always label Jan, Apr, Jul, Oct, and Dec so the year ends cleanly with ธ.ค.
   const monthColumns = monthly.map((item, index) => ({
     key: item.month,
-    axisLabel: index % 2 === 0 ? item.label : "",
+    axisLabel: index === 0 || index === 3 || index === 6 || index === 9 || index === 11 ? item.label : "",
     bars: [
-      { value: item.income, color: "var(--chart-income)" },
-      { value: item.expense, color: "var(--chart-expense)" },
+      { value: item.income, color: "var(--chart-income-grad)" },
+      { value: item.expense, color: "var(--chart-expense-grad)" },
     ],
   }));
 
@@ -279,16 +303,28 @@ export function SpendingCharts({
           </>
         ) : (
           <>
-            <p className="mt-1 min-h-6 text-[15px] text-[var(--text-muted)]" aria-live="polite">
-              {month && (
-                <>
-                  {month.label} รับ{" "}
-                  <strong className="font-semibold text-[var(--text-ink)]">{formatBahtShort(month.income)}</strong>{" "}
-                  จ่าย{" "}
-                  <strong className="font-semibold text-[var(--text-ink)]">{formatBahtShort(month.expense)}</strong>
-                </>
+            <div className="mt-1 flex min-h-8 flex-wrap items-center justify-between gap-2" aria-live="polite">
+              <p className="text-[15px] text-[var(--text-muted)]">
+                {month && (
+                  <>
+                    {month.label} รับ{" "}
+                    <strong className="font-semibold text-[var(--text-ink)]">{formatBahtShort(month.income)}</strong>{" "}
+                    จ่าย{" "}
+                    <strong className="font-semibold text-[var(--text-ink)]">{formatBahtShort(month.expense)}</strong>
+                  </>
+                )}
+              </p>
+              {month && month.month !== selectedMonth && (
+                <button
+                  type="button"
+                  onClick={() => onSelectMonth(month.month)}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--accent-tint)] px-3 text-[13px] font-semibold text-[var(--accent-ink)]"
+                >
+                  เปิด {month.label}
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
               )}
-            </p>
+            </div>
             <BarPlot
               label="รายรับรายจ่ายรายเดือน กด Enter เพื่อเปิดเดือนนั้น"
               columns={monthColumns}
@@ -300,11 +336,15 @@ export function SpendingCharts({
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-[var(--text-muted)]">
               <LegendKey color="var(--chart-income)">รายรับ</LegendKey>
               <LegendKey color="var(--chart-expense)">รายจ่าย</LegendKey>
-              <span>แตะแท่งเพื่อเปิดเดือนนั้น</span>
+              <span>แตะแท่งเพื่อดูยอดแต่ละเดือน</span>
             </div>
-            <details className="mt-1 text-[15px]">
-              <summary className="flex min-h-11 items-center font-medium text-[var(--accent-text)]">
+            <details className="group mt-1 text-[15px]">
+              <summary className="flex min-h-11 list-none items-center gap-1.5 font-medium text-[var(--accent-text)]">
                 ดูเป็นตาราง
+                <ChevronDown
+                  className="h-4 w-4 transition-transform duration-150 group-open:rotate-180"
+                  aria-hidden="true"
+                />
               </summary>
               <table className="w-full text-right">
                 <thead className="text-[13px] text-[var(--text-muted)]">

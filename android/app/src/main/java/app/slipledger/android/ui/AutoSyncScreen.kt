@@ -26,22 +26,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.Wallet
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,11 +56,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +105,8 @@ data class AutoSyncUiState(
     val signInRequired: Boolean,
     val pendingUploads: Int,
     val accountLabel: String? = null,
+    val accountProvider: String? = null,
+    val webAutoSave: Boolean = true,
     val isDeletingAll: Boolean = false
 ) {
     val readsBankAlerts: Boolean get() = notificationPermissionGranted && notificationEnabled
@@ -130,6 +140,9 @@ fun AutoSyncScreen(
     onOpenNotificationSettings: () -> Unit,
     onRequestPostNotification: () -> Unit,
     onToggleNotificationSync: (Boolean) -> Unit,
+    onToggleWebAutoSave: (Boolean) -> Unit,
+    onUpgradeGuestAccount: (username: String, password: String) -> Unit,
+    onOpenLedger: () -> Unit,
     onPickFolder: () -> Unit,
     onRemoveFolder: (String) -> Unit,
     onCheckNewSlips: () -> Unit,
@@ -144,6 +157,10 @@ fun AutoSyncScreen(
 ) {
     val colors = LocalDogColors.current
     var confirmDeleteAll by remember { mutableStateOf(false) }
+    var upgradeDialogOpen by remember { mutableStateOf(false) }
+    var upgradeUsername by remember { mutableStateOf("") }
+    var upgradePassword by remember { mutableStateOf("") }
+    var upgradeError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -188,10 +205,33 @@ fun AutoSyncScreen(
                     BankAlertSource(state, onOpenNotificationSettings, onToggleNotificationSync)
                     GroupDivider()
                     SlipFolderSource(state, onPickFolder, onRemoveFolder, onCheckNewSlips, onImportCurrentMonth)
+                    GroupDivider()
+                    SettingRow(
+                        icon = Icons.Outlined.AutoAwesome,
+                        title = "อ่านสลิปแล้วบันทึกเลย",
+                        detail = "ปิดไว้ถ้าอยากตรวจยอดเองก่อนบันทึกทุกใบ",
+                        modifier = Modifier.toggleable(
+                            value = state.webAutoSave,
+                            role = Role.Switch,
+                            onValueChange = onToggleWebAutoSave
+                        )
+                    ) {
+                        Switch(
+                            checked = state.webAutoSave,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = colors.accent,
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = colors.switchOff,
+                                uncheckedBorderColor = Color.Transparent
+                            )
+                        )
+                    }
                 }
             }
 
-            item { RecentLog(state.syncLogs) }
+            item { RecentLog(state.syncLogs, onOpenLedger) }
 
             item {
                 SettingsGroup(title = "หน้าตา") {
@@ -218,7 +258,25 @@ fun AutoSyncScreen(
                             SettingRow(
                                 icon = Icons.Outlined.AccountCircle,
                                 title = state.accountLabel,
-                                detail = "สมุดบัญชีที่กำลังซิงก์อยู่"
+                                detail = if (state.accountProvider == "guest") {
+                                    "สมุดบัญชีเฉพาะเครื่องนี้"
+                                } else {
+                                    "สมุดบัญชีที่กำลังซิงก์อยู่"
+                                }
+                            )
+                            GroupDivider()
+                        }
+                        if (state.accountProvider == "guest") {
+                            ActionRow(
+                                icon = Icons.Outlined.PersonAdd,
+                                label = "ตั้งชื่อผู้ใช้เพื่อซิงก์กับเครื่องอื่น",
+                                color = colors.accentText,
+                                onClick = {
+                                    upgradeUsername = ""
+                                    upgradePassword = ""
+                                    upgradeError = null
+                                    upgradeDialogOpen = true
+                                }
                             )
                             GroupDivider()
                         }
@@ -240,6 +298,57 @@ fun AutoSyncScreen(
                 }
             }
         }
+    }
+
+    if (upgradeDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { upgradeDialogOpen = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.ink,
+            textContentColor = colors.muted,
+            title = { Text("ตั้งชื่อผู้ใช้เพื่อซิงก์ข้ามเครื่อง", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "รายการที่จดไว้ทั้งหมดจะอยู่ครบ และใช้ล็อกอินบนเครื่องอื่นได้ทันที",
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                    OutlinedTextField(
+                        value = upgradeUsername,
+                        onValueChange = { upgradeUsername = it; upgradeError = null },
+                        label = { Text("ชื่อผู้ใช้ (a-z, 0-9)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = upgradePassword,
+                        onValueChange = { upgradePassword = it; upgradeError = null },
+                        label = { Text("รหัสผ่าน (อย่างน้อย 4 ตัว)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val err = upgradeError
+                    if (err != null) {
+                        Text(err, color = colors.danger, fontSize = 13.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (upgradeUsername.trim().length < 3 || upgradePassword.length < 4) {
+                        upgradeError = "ชื่อผู้ใช้ต้องอย่างน้อย 3 ตัว และรหัสผ่านอย่างน้อย 4 ตัว"
+                        return@TextButton
+                    }
+                    upgradeDialogOpen = false
+                    onUpgradeGuestAccount(upgradeUsername.trim(), upgradePassword)
+                }) { Text("บันทึกบัญชี", color = colors.accentText, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { upgradeDialogOpen = false }) { Text("ยกเลิก", color = colors.muted) }
+            }
+        )
     }
 
     if (confirmDeleteAll) {
@@ -527,7 +636,7 @@ private fun ScanProgress(state: AutoSyncUiState) {
 }
 
 @Composable
-private fun RecentLog(entries: List<SyncLogEntry>) {
+private fun RecentLog(entries: List<SyncLogEntry>, onOpenLedger: () -> Unit) {
     val colors = LocalDogColors.current
     SettingsGroup(title = "จดให้ล่าสุด") {
         if (entries.isEmpty()) {
@@ -542,10 +651,11 @@ private fun RecentLog(entries: List<SyncLogEntry>) {
         }
         entries.take(8).forEach { entry ->
             val isIncome = entry.type == "income"
-            val isUncategorized = !isIncome && entry.category == "ทั่วไป"
+            val isUncategorized = !isIncome && (entry.category == "ทั่วไป" || entry.category == "อื่นๆ" || entry.category.isBlank())
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpenLedger)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -553,7 +663,12 @@ private fun RecentLog(entries: List<SyncLogEntry>) {
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = entry.note.removePrefix("โอนให้ ").removePrefix("รับเงินจาก ").ifBlank { entry.category },
+                        text = entry.note
+                            .removePrefix("โอนให้ ")
+                            .removePrefix("รับเงินจาก ")
+                            .removePrefix("จ่ายให้ ")
+                            .removePrefix("ชำระให้ ")
+                            .ifBlank { entry.category },
                         style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -564,7 +679,7 @@ private fun RecentLog(entries: List<SyncLogEntry>) {
                         else -> "สลิป"
                     }
                     Text(
-                        text = "$source ${formatTime(entry.timestampMs)}",
+                        text = "$source · ${formatTime(entry.timestampMs)}",
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -607,7 +722,7 @@ private fun ThemeRow(darkTheme: Boolean, onSelectTheme: (Boolean) -> Unit) {
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (selected) colors.surface else Color.Transparent)
                         .selectable(selected = selected, role = Role.RadioButton) { onSelectTheme(isDark) }
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = 18.dp)
                 ) {
                     Text(
@@ -761,7 +876,13 @@ private fun IconTile(icon: ImageVector, background: Color, foreground: Color) {
 private fun CategoryTile(category: String, isIncome: Boolean, isUncategorized: Boolean) {
     val colors = LocalDogColors.current
     when {
-        isIncome -> IconTile(Icons.Outlined.Payments, colors.accentTint, colors.accentInk)
+        isIncome -> when (category) {
+            "เงินเดือน" -> IconTile(Icons.Outlined.Payments, colors.accentTint, colors.accentInk)
+            "ฟรีแลนซ์" -> IconTile(Icons.Outlined.WorkOutline, colors.accentTint, colors.accentInk)
+            "ครอบครัวโอน" -> IconTile(Icons.Outlined.Group, colors.accentTint, colors.accentInk)
+            "โบนัส" -> IconTile(Icons.Outlined.CardGiftcard, colors.accentTint, colors.accentInk)
+            else -> IconTile(Icons.Outlined.Wallet, colors.accentTint, colors.accentInk)
+        }
         isUncategorized -> IconTile(Icons.AutoMirrored.Outlined.HelpOutline, colors.warnTint, colors.warn)
         category == "อาหาร" -> IconTile(Icons.Outlined.Restaurant, colors.foodBg, colors.foodFg)
         category == "เดินทาง" -> IconTile(Icons.Outlined.DirectionsCar, colors.travelBg, colors.travelFg)

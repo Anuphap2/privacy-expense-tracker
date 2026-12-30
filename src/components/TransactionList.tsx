@@ -1,5 +1,5 @@
 import { memo, useDeferredValue, useMemo, useState } from "react";
-import { RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
+import { ImagePlus, PencilLine, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
@@ -18,7 +18,7 @@ import {
   getBangkokDayKey,
   getDisplayName,
 } from "../lib/format";
-import { CategoryIconTile } from "./CategoryBadge";
+import { CategoryIcon, CategoryIconTile } from "./CategoryBadge";
 import { DogMascot } from "./DogMascot";
 import { Modal } from "./Modal";
 
@@ -32,6 +32,8 @@ interface TransactionListProps {
   onChangeCategoryFilter: (category: string | null) => void;
   onRetry: () => void;
   onSelectTransaction: (tx: Transaction) => void;
+  onPickSlips?: () => void;
+  onQuickEntry?: () => void;
 }
 
 type SortOption = "date_desc" | "date_asc" | "amount_desc" | "amount_asc";
@@ -48,8 +50,6 @@ const TYPE_OPTIONS: Array<{ value: "all" | TransactionType; label: string }> = [
   { value: "expense", label: "รายจ่าย" },
   { value: "income", label: "รายรับ" },
 ];
-
-const FILTER_CATEGORIES = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
 
 interface RowProps {
   tx: Transaction;
@@ -69,18 +69,21 @@ const TransactionRow = memo(function TransactionRow({ tx, showDate, onSelect }: 
       <button
         type="button"
         onClick={() => onSelect(tx)}
-        className="flex min-h-16 w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-[var(--bg-hover)] active:bg-[var(--bg-subtle)] lg:px-5"
+        className="flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--bg-hover)] active:bg-[var(--bg-subtle)] lg:px-5"
       >
         <CategoryIconTile category={categoryLabel} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-medium">{name}</span>
-          <span className="block truncate text-[13px] text-[var(--text-muted)]">
-            {pending ? <span className="font-medium text-[var(--warn)]">{categoryLabel}</span> : categoryLabel}{" "}
+          <span className="line-clamp-2 block text-[15px] leading-snug font-medium">{name}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-[var(--text-muted)]">
+            {pending ? <span className="font-medium text-[var(--warn)]">{categoryLabel}</span> : categoryLabel}
+            {" · "}
             {time}
           </span>
         </span>
         <span
-          className={`shrink-0 text-[17px] font-semibold ${isIncome ? "text-[var(--income)]" : ""}`}
+          className={`shrink-0 text-[16px] font-semibold sm:text-[17px] ${
+            isIncome ? "text-[var(--income)]" : ""
+          }`}
         >
           {isIncome ? "+" : "-"}
           {formatNumber(tx.amount)}
@@ -99,12 +102,31 @@ export function TransactionList({
   onChangeCategoryFilter,
   onRetry,
   onSelectTransaction,
+  onPickSlips,
+  onQuickEntry,
 }: TransactionListProps) {
   const [typeFilter, setTypeFilter] = useState<"all" | TransactionType>("all");
   const [sortOption, setSortOption] = useState<SortOption>("date_desc");
   const [query, setQuery] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const deferredQuery = useDeferredValue(query);
+
+  function handleChangeTypeFilter(nextType: "all" | TransactionType) {
+    setTypeFilter(nextType);
+    if (!activeCategoryFilter) return;
+    if (nextType === "expense") {
+      if (
+        activeCategoryFilter !== UNCATEGORIZED_FILTER &&
+        !(EXPENSE_CATEGORIES as readonly string[]).includes(activeCategoryFilter)
+      ) {
+        onChangeCategoryFilter(null);
+      }
+    } else if (nextType === "income") {
+      if (!(INCOME_CATEGORIES as readonly string[]).includes(activeCategoryFilter)) {
+        onChangeCategoryFilter(null);
+      }
+    }
+  }
 
   const indexed = useMemo(
     () =>
@@ -175,52 +197,72 @@ export function TransactionList({
     onChangeCategoryFilter(null);
   }
 
+  const showControls = loading || transactions.length > 0 || Boolean(query || sheetFilterCount > 0);
+
   return (
     <section aria-label="รายการรายรับรายจ่าย">
-      <div className="flex items-center gap-2 px-4 pb-2 lg:px-5">
-        <div className="relative flex-1">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3.5 h-[18px] w-[18px] -translate-y-1/2 text-[var(--text-muted)]"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="ค้นหาชื่อ หมวด หรือยอดเงิน"
-            aria-label="ค้นหารายการ"
-            className="field"
-            style={{ paddingLeft: 42, height: 44 }}
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => setFilterOpen(true)}
-          aria-label={sheetFilterCount > 0 ? `ตัวกรอง ใช้อยู่ ${sheetFilterCount} อย่าง` : "ตัวกรอง"}
-          className={`icon-btn relative ${sheetFilterCount > 0 ? "bg-[var(--accent-tint)] text-[var(--accent-text)]" : "bg-[var(--bg-subtle)]"}`}
-        >
-          <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
-          {sheetFilterCount > 0 && (
-            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[12px] font-semibold text-white">
-              {sheetFilterCount}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {activeCategoryFilter && (
-        <div className="px-4 pb-2 lg:px-5">
+      {showControls && (
+        <div className="flex items-center gap-2 px-4 pb-2 lg:px-5">
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3.5 h-[18px] w-[18px] -translate-y-1/2 text-[var(--text-muted)]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="ค้นหาชื่อ หมวด หรือยอดเงิน"
+              aria-label="ค้นหารายการ"
+              className="field"
+              style={{ paddingLeft: 42, height: 44 }}
+            />
+          </div>
           <button
             type="button"
-            onClick={() => onChangeCategoryFilter(null)}
-            aria-label="เลิกกรองหมวด"
-            className="chip"
-            aria-pressed="true"
+            onClick={() => setFilterOpen(true)}
+            aria-label={sheetFilterCount > 0 ? `ตัวกรอง ใช้อยู่ ${sheetFilterCount} อย่าง` : "ตัวกรอง"}
+            className={`icon-btn relative ${
+              sheetFilterCount > 0 ? "bg-[var(--accent-tint)] text-[var(--accent-text)]" : "bg-[var(--bg-subtle)]"
+            }`}
           >
-            {activeCategoryFilter === UNCATEGORIZED_FILTER ? UNCATEGORIZED_LABEL : activeCategoryFilter}{" "}
-            {filtered.length} รายการ
-            <X className="h-4 w-4" aria-hidden="true" />
+            <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+            {sheetFilterCount > 0 && (
+              <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[12px] font-semibold text-white">
+                {sheetFilterCount}
+              </span>
+            )}
           </button>
+        </div>
+      )}
+
+      {(activeCategoryFilter || typeFilter !== "all") && (
+        <div className="flex flex-wrap gap-2 px-4 pb-2 lg:px-5">
+          {typeFilter !== "all" && (
+            <button
+              type="button"
+              onClick={() => handleChangeTypeFilter("all")}
+              aria-label="เลิกกรองประเภท"
+              className="chip"
+              aria-pressed="true"
+            >
+              {typeFilter === "income" ? "รายรับ" : "รายจ่าย"}
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+          {activeCategoryFilter && (
+            <button
+              type="button"
+              onClick={() => onChangeCategoryFilter(null)}
+              aria-label="เลิกกรองหมวด"
+              className="chip"
+              aria-pressed="true"
+            >
+              {activeCategoryFilter === UNCATEGORIZED_FILTER ? UNCATEGORIZED_LABEL : activeCategoryFilter}{" "}
+              {formatCount(filtered.length)} รายการ
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
       )}
 
@@ -255,24 +297,39 @@ export function TransactionList({
           </p>
           <p className="mt-1 max-w-xs text-[15px] text-[var(--text-muted)]">
             {transactions.length === 0
-              ? "เพิ่มรูปสลิปแล้วแอพจะจดยอด วันที่ และชื่อผู้รับให้เอง"
-              : "ลองคำค้นอื่น หรือกลับไปดูทั้งหมด"}
+              ? "ส่งรูปสลิปเข้ามา แอปจะจดยอด วันที่ และชื่อผู้รับให้เอง"
+              : "ลองคำค้นอื่น หรือล้างตัวกรองเพื่อดูทั้งหมด"}
           </p>
-          {transactions.length > 0 && (
+          {transactions.length === 0 && (onPickSlips || onQuickEntry) ? (
+            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+              {onPickSlips && (
+                <button type="button" onClick={onPickSlips} className="btn btn-action">
+                  <ImagePlus className="h-[18px] w-[18px]" aria-hidden="true" />
+                  เพิ่มสลิป
+                </button>
+              )}
+              {onQuickEntry && (
+                <button type="button" onClick={onQuickEntry} className="btn btn-quiet">
+                  <PencilLine className="h-[18px] w-[18px]" aria-hidden="true" />
+                  จดเอง
+                </button>
+              )}
+            </div>
+          ) : transactions.length > 0 ? (
             <button type="button" onClick={clearEverything} className="btn btn-quiet mt-4">
               ดูทั้งหมด {formatCount(transactions.length)} รายการ
             </button>
-          )}
+          ) : null}
         </div>
       ) : (
         groups.map((group) => (
           <section key={group.key} className="day-group pb-2">
             <div
-              className="sticky z-10 flex items-baseline justify-between gap-3 border-b border-[var(--border-hairline)]/60 bg-[var(--bg-surface)] px-4 py-2 lg:px-5"
+              className="sticky z-10 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-[var(--border-hairline)]/60 bg-[var(--bg-surface)] px-4 py-2 lg:px-5"
               style={{ top: stickyTop }}
             >
-              <h3 className="text-[14px] font-semibold text-[var(--text-ink)]">{group.label}</h3>
-              <p className="flex items-center gap-2 text-[13px] font-medium text-[var(--text-muted)]">
+              <h3 className="shrink-0 text-[14px] font-semibold text-[var(--text-ink)]">{group.label}</h3>
+              <p className="flex flex-wrap items-center justify-end gap-x-2 text-[13px] font-medium text-[var(--text-muted)]">
                 {group.received > 0 && (
                   <span className="text-[var(--income)]">+{formatNumber(group.received)}</span>
                 )}
@@ -299,7 +356,7 @@ export function TransactionList({
                   key={option.value}
                   type="button"
                   aria-pressed={typeFilter === option.value}
-                  onClick={() => setTypeFilter(option.value)}
+                  onClick={() => handleChangeTypeFilter(option.value)}
                 >
                   {option.label}
                 </button>
@@ -322,37 +379,80 @@ export function TransactionList({
               ))}
             </div>
           </div>
-          <div>
-            <p className="label">หมวด</p>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="หมวด">
-              <button
-                type="button"
-                aria-pressed={activeCategoryFilter === null}
-                onClick={() => onChangeCategoryFilter(null)}
-                className="chip"
-              >
-                ทุกหมวด
-              </button>
-              <button
-                type="button"
-                aria-pressed={activeCategoryFilter === UNCATEGORIZED_FILTER}
-                onClick={() => onChangeCategoryFilter(UNCATEGORIZED_FILTER)}
-                className="chip"
-              >
-                {UNCATEGORIZED_LABEL}
-              </button>
-              {FILTER_CATEGORIES.map((category) => (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="label mb-0">หมวด</p>
+              {activeCategoryFilter && (
                 <button
-                  key={category}
                   type="button"
-                  aria-pressed={activeCategoryFilter === category}
-                  onClick={() => onChangeCategoryFilter(category)}
-                  className="chip"
+                  onClick={() => onChangeCategoryFilter(null)}
+                  className="text-[13px] font-medium text-[var(--accent-text)]"
                 >
-                  {category}
+                  ทุกหมวด
                 </button>
-              ))}
+              )}
             </div>
+
+            {typeFilter !== "income" && (
+              <div>
+                {typeFilter === "all" && (
+                  <p className="mb-1.5 text-[12px] font-medium text-[var(--text-muted)]">รายจ่าย</p>
+                )}
+                <div className="flex flex-wrap gap-2" role="group" aria-label="หมวดรายจ่าย">
+                  <button
+                    type="button"
+                    aria-pressed={activeCategoryFilter === UNCATEGORIZED_FILTER}
+                    onClick={() =>
+                      onChangeCategoryFilter(
+                        activeCategoryFilter === UNCATEGORIZED_FILTER ? null : UNCATEGORIZED_FILTER
+                      )
+                    }
+                    className="chip"
+                  >
+                    <CategoryIcon category={UNCATEGORIZED_LABEL} className="h-[17px] w-[17px] shrink-0" />
+                    {UNCATEGORIZED_LABEL}
+                  </button>
+                  {EXPENSE_CATEGORIES.map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      aria-pressed={activeCategoryFilter === category}
+                      onClick={() =>
+                        onChangeCategoryFilter(activeCategoryFilter === category ? null : category)
+                      }
+                      className="chip"
+                    >
+                      <CategoryIcon category={category} className="h-[17px] w-[17px] shrink-0" />
+                      {category}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {typeFilter !== "expense" && (
+              <div>
+                {typeFilter === "all" && (
+                  <p className="mb-1.5 text-[12px] font-medium text-[var(--text-muted)]">รายรับ</p>
+                )}
+                <div className="flex flex-wrap gap-2" role="group" aria-label="หมวดรายรับ">
+                  {INCOME_CATEGORIES.map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      aria-pressed={activeCategoryFilter === category}
+                      onClick={() =>
+                        onChangeCategoryFilter(activeCategoryFilter === category ? null : category)
+                      }
+                      className="chip"
+                    >
+                      <CategoryIcon category={category} className="h-[17px] w-[17px] shrink-0" />
+                      {category}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-[auto_1fr] gap-2">
             <button type="button" onClick={clearEverything} className="btn btn-quiet" style={{ minHeight: 48 }}>

@@ -63,6 +63,7 @@ fun WebLedgerScreen(
     /** Increase to show new transactions without losing the scroll position. */
     refreshToken: Int,
     darkTheme: Boolean,
+    autoSave: Boolean,
     /** False while the settings screen covers the page, so Back closes that first. */
     isInFront: Boolean,
     bridge: WebAppBridge,
@@ -128,6 +129,8 @@ fun WebLedgerScreen(
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
+                        val desc = error?.description?.toString().orEmpty()
+                        if (desc.contains("ERR_ABORTED", ignoreCase = true)) return
                         currentOnErrorChange(true)
                     }
                 }
@@ -186,6 +189,10 @@ fun WebLedgerScreen(
     LaunchedEffect(darkTheme) {
         webView.setBackgroundColor(colors.canvas.toArgb())
         webView.evaluateJavascript(WebAppBridge.themeScript(darkTheme), null)
+    }
+
+    LaunchedEffect(autoSave) {
+        webView.evaluateJavascript(WebAppBridge.autoSaveScript(autoSave), null)
     }
 
     DisposableEffect(webView) {

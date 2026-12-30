@@ -12,6 +12,8 @@ export interface ToastItem {
 interface ToastContainerProps {
   toasts: ToastItem[];
   onDismiss: (id: string) => void;
+  onPause?: () => void;
+  onResume?: () => void;
 }
 
 const ICONS = {
@@ -21,14 +23,16 @@ const ICONS = {
   info: { Icon: Info, color: "#C4CFC9" },
 } as const;
 
-export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
+export function ToastContainer({ toasts, onDismiss, onPause, onResume }: ToastContainerProps) {
   const latest = toasts[toasts.length - 1];
   const { Icon, color } = ICONS[latest?.variant ?? "info"];
+  const assertive = latest?.variant === "error" || latest?.variant === "warning";
 
   return (
     <div
-      aria-live="polite"
-      aria-label="การแจ้งเตือนในแอพ"
+      role={assertive ? "alert" : "status"}
+      aria-live={assertive ? "assertive" : "polite"}
+      aria-label="การแจ้งเตือนในแอป"
       className="pointer-events-none fixed inset-x-4 top-[max(0.75rem,env(safe-area-inset-top))] z-[60] flex justify-center"
     >
       {latest && (
@@ -36,15 +40,24 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
           key={latest.id}
           type="button"
           onClick={() => onDismiss(latest.id)}
-          aria-label={`${latest.title} ${latest.description ?? ""} แตะเพื่อปิด`}
-          className="sheet-backdrop pointer-events-auto flex min-h-12 max-w-[min(100%,420px)] items-center gap-3 rounded-2xl bg-[#17211C] px-4 py-2.5 text-left text-[15px] leading-snug text-[#F2F6F4]"
-          style={{ boxShadow: "var(--lift-shadow)" }}
+          onMouseEnter={onPause}
+          onMouseLeave={onResume}
+          onFocus={onPause}
+          onBlur={onResume}
+          aria-label={[latest.title, latest.description, "แตะเพื่อปิด"].filter(Boolean).join(" ")}
+          className="sheet-backdrop pointer-events-auto flex min-h-12 max-w-[min(100%,420px)] items-center gap-3 rounded-2xl border px-4 py-2.5 text-left text-[15px] leading-snug"
+          style={{
+            backgroundColor: "var(--toast-bg)",
+            color: "var(--toast-fg)",
+            borderColor: "var(--toast-border)",
+            boxShadow: "var(--toast-shadow)",
+          }}
         >
           <Icon className="h-5 w-5 shrink-0" style={{ color }} aria-hidden="true" />
           <span className="min-w-0">
             <span className="block font-semibold">{latest.title}</span>
             {latest.description && (
-              <span className="block truncate text-[13px] text-[#C4CFC9]">{latest.description}</span>
+              <span className="line-clamp-2 block text-[13px] opacity-80">{latest.description}</span>
             )}
           </span>
         </button>

@@ -167,6 +167,7 @@ object SlipLedgerApi {
         }
         store.clearSessionCookie()
         store.setAccountLabel(null)
+        store.setAccountProvider(null)
         rejectedSession = null
     }
 
@@ -191,9 +192,11 @@ object SlipLedgerApi {
                 val label = userObj?.optString("email", "")?.takeIf { it.isNotBlank() }
                     ?: userObj?.optString("username", "")?.takeIf { it.isNotBlank() }?.let { "@$it" }
                     ?: userObj?.optString("name", "")?.takeIf { it.isNotBlank() }
+                val provider = userObj?.optString("provider", "")?.takeIf { it.isNotBlank() }
                 rejectedSession = null
                 store.saveSessionCookie(sessionCookie)
                 if (label != null) store.setAccountLabel(label)
+                if (provider != null) store.setAccountProvider(provider)
                 sessionCookie
             }
         } catch (_: Exception) {
@@ -221,11 +224,58 @@ object SlipLedgerApi {
                 val label = userObj.optString("email", "").takeIf { it.isNotBlank() }
                     ?: userObj.optString("username", "").takeIf { it.isNotBlank() }?.let { "@$it" }
                     ?: userObj.optString("name", "").takeIf { it.isNotBlank() }
+                val provider = userObj.optString("provider", "").takeIf { it.isNotBlank() }
                 store.setAccountLabel(label)
+                store.setAccountProvider(provider)
                 label
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /** Upgrades a 1-tap guest account to Username + Password so Android users can sync across devices. */
+    fun upgradeGuestAccount(
+        store: SyncStore,
+        username: String,
+        password: String
+    ): Pair<Boolean, String> {
+        val baseUrl = store.getApiBaseUrl()
+        val session = currentSession(store) ?: return false to "กรุณาเข้าสู่ระบบก่อน"
+        val bodyJson = JSONObject().apply {
+            put("username", username.trim())
+            put("password", password)
+        }
+        val request = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/auth/upgrade")
+            .header("Accept", "application/json")
+            .header("Cookie", session)
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(rawBody) }.getOrNull()
+                if (!response.isSuccessful) {
+                    val msg = obj?.optString("error", "")?.takeIf { it.isNotBlank() }
+                        ?: "บันทึกบัญชีไม่สำเร็จ (${response.code})"
+                    return false to msg
+                }
+                val newCookie = response.headers("Set-Cookie")
+                    .mapNotNull { findSessionCookie(it) }
+                    .firstOrNull()
+                if (newCookie != null) {
+                    store.saveSessionCookie(newCookie)
+                }
+                val userObj = obj?.optJSONObject("user")
+                val uname = userObj?.optString("username", "")?.takeIf { it.isNotBlank() }
+                store.setAccountLabel(uname?.let { "@$it" } ?: username.trim())
+                store.setAccountProvider("local")
+                true to (newCookie ?: session)
+            }
+        } catch (e: IOException) {
+            false to (e.message ?: "ต่ออินเทอร์เน็ตไม่ได้")
         }
     }
 

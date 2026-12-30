@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
@@ -10,7 +10,7 @@ interface ModalProps {
 }
 
 const FOCUSABLE =
-  "button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], summary";
+  "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary";
 
 // One history entry is shared by all sheets, so the phone's Back button closes the open sheet
 // instead of leaving the app.
@@ -38,7 +38,8 @@ function enterHistory(close: () => void): void {
 }
 
 function leaveHistory(close: () => void): void {
-  openSheets.splice(openSheets.indexOf(close), 1);
+  const idx = openSheets.indexOf(close);
+  if (idx >= 0) openSheets.splice(idx, 1);
   // Wait a tick: another sheet opening right now keeps using the same entry.
   window.setTimeout(() => {
     if (openSheets.length === 0 && hasHistoryEntry) {
@@ -50,22 +51,27 @@ function leaveHistory(close: () => void): void {
 }
 
 export function Modal({ open, title, onClose, children }: ModalProps) {
+  const headingId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef<Element | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  // Read during render: by the time effects run, an autoFocus field has already taken focus.
-  if (open && returnFocusRef.current === null) {
-    returnFocusRef.current = document.activeElement;
-  }
-
   useEffect(() => {
     if (!open) return;
+
+    const previouslyFocused = document.activeElement;
+    if (previouslyFocused && !dialogRef.current?.contains(previouslyFocused)) {
+      returnFocusRef.current = previouslyFocused;
+    }
 
     if (!dialogRef.current?.contains(document.activeElement)) {
       dialogRef.current?.focus();
     }
+
+    const appRoot = document.getElementById("root") as (HTMLElement & { inert?: boolean }) | null;
+    const prevInert = appRoot?.inert ?? false;
+    if (appRoot) appRoot.inert = true;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -99,6 +105,7 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
 
     return () => {
       document.body.style.overflow = previousOverflow;
+      if (appRoot) appRoot.inert = prevInert;
       window.removeEventListener("keydown", handleKeyDown);
       leaveHistory(closeFromBack);
       if (returnFocusRef.current instanceof HTMLElement) {
@@ -126,16 +133,21 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-heading"
+        aria-labelledby={headingId}
         className="sheet max-h-[92%] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl bg-[var(--bg-surface)] text-[var(--text-ink)] outline-none sm:rounded-3xl"
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between bg-[var(--bg-surface)] py-2 pr-2.5 pl-5">
-          <h2 id="modal-heading" className="text-[17px] font-semibold">
-            {title}
-          </h2>
-          <button type="button" onClick={onClose} aria-label="ปิดหน้าต่าง" className="icon-btn">
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
+        <div className="sticky top-0 z-10 bg-[var(--bg-surface)]">
+          <div className="flex justify-center pt-2 sm:hidden" aria-hidden="true">
+            <span className="h-1 w-9 rounded-full bg-[var(--border-hairline)]" />
+          </div>
+          <div className="flex items-center justify-between py-2 pr-2.5 pl-5">
+            <h2 id={headingId} className="text-[17px] font-semibold">
+              {title}
+            </h2>
+            <button type="button" onClick={onClose} aria-label="ปิดหน้าต่าง" className="icon-btn">
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
         <div className="px-5 pt-1 pb-[max(1.25rem,env(safe-area-inset-bottom))]">{children}</div>
       </div>

@@ -13,6 +13,9 @@ interface DogSearchAppBridge {
   webNavReady?: () => void;
   /** Opens Google OAuth in the external browser so Google does not block embedded WebView sign-in. */
   openExternalAuth?: (url: string) => void;
+  /** Syncs the web "auto-save slips" toggle with Android native settings. */
+  getAutoSave?: () => boolean;
+  setAutoSave?: (enabled: boolean) => void;
 }
 
 declare global {

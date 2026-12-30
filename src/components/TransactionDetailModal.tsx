@@ -11,6 +11,7 @@ import {
 import { normalizeRecipientKey, rememberRecipientCategory } from "../lib/categoryMemory";
 import {
   formatNumberInputFromValue,
+  formatTransactionDate,
   isoToLocalDateTimeInput,
   localDateTimeInputToIso,
   parseAmountInput,
@@ -96,7 +97,7 @@ export function TransactionDetailModal({
     <Modal open={Boolean(transaction)} title="แก้รายการ" onClose={onClose}>
       {transaction && (
         <form onSubmit={handleSubmit} className="space-y-4">
-          <TypeSwitch value={type} onChange={handleTypeSwitch} />
+          <TypeSwitch value={type} disabled={saving || deleting} onChange={handleTypeSwitch} />
 
           <div>
             <label htmlFor="detail-amount" className="label">
@@ -119,6 +120,7 @@ export function TransactionDetailModal({
             <CategoryPicker
               type={type}
               value={pending ? null : category}
+              disabled={saving || deleting}
               onChange={(next) => {
                 setCategory(next);
                 setCategoryPicked(true);
@@ -134,6 +136,7 @@ export function TransactionDetailModal({
               id="detail-note"
               type="text"
               maxLength={300}
+              disabled={saving || deleting}
               value={note}
               onChange={(event) => setNote(event.target.value)}
               className="field"
@@ -148,10 +151,16 @@ export function TransactionDetailModal({
               id="detail-date"
               type="datetime-local"
               required
+              disabled={saving || deleting}
               value={dateTimeInput}
               onChange={(event) => setDateTimeInput(event.target.value)}
               className="field"
             />
+            {dateTimeInput && (
+              <p className="mt-1 text-[13px] text-[var(--text-muted)]">
+                เวลาไทย: {formatTransactionDate(localDateTimeInputToIso(dateTimeInput))}
+              </p>
+            )}
           </div>
 
           {error && (

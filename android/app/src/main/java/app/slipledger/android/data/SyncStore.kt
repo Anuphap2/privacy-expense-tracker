@@ -436,6 +436,26 @@ class SyncStore private constructor(context: Context) {
     }
 
     @Synchronized
+    fun getAccountProvider(): String? = prefs.getString(KEY_ACCOUNT_PROVIDER, null)?.takeIf { it.isNotBlank() }
+
+    @Synchronized
+    fun setAccountProvider(provider: String?) {
+        if (provider.isNullOrBlank()) {
+            prefs.edit().remove(KEY_ACCOUNT_PROVIDER).apply()
+        } else {
+            prefs.edit().putString(KEY_ACCOUNT_PROVIDER, provider.trim()).apply()
+        }
+    }
+
+    @Synchronized
+    fun isWebAutoSaveEnabled(): Boolean = prefs.getBoolean(KEY_WEB_AUTO_SAVE, true)
+
+    @Synchronized
+    fun setWebAutoSaveEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WEB_AUTO_SAVE, enabled).apply()
+    }
+
+    @Synchronized
     fun saveWidgetSummary(snapshot: WidgetSummarySnapshot) {
         prefs.edit().putString(KEY_WIDGET_SUMMARY, snapshot.toJson().toString()).apply()
     }
@@ -465,6 +485,8 @@ class SyncStore private constructor(context: Context) {
         private const val KEY_WATCH_BASELINE_MS = "watch_baseline_ms"
         private const val KEY_SAVED_SESSION = "saved_session_cookie"
         private const val KEY_ACCOUNT_LABEL = "account_label"
+        private const val KEY_ACCOUNT_PROVIDER = "account_provider"
+        private const val KEY_WEB_AUTO_SAVE = "web_auto_save"
         private const val KEY_WIDGET_SUMMARY = "widget_summary_snapshot"
 
         private const val MAX_SEEN_FILES = 5_000
