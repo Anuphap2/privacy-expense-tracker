@@ -23,7 +23,8 @@ type ProgressListener = (progress: SlipOcrProgress) => void;
 
 const FAST_LANG_PATH = "https://tessdata.projectnaptha.com/4.0.0_fast";
 const OCR_LANG = "tha+eng";
-const IDLE_TERMINATE_MS = 3 * 60 * 1000;
+const IDLE_TERMINATE_DESKTOP_MS = 3 * 60 * 1000;
+const IDLE_TERMINATE_MOBILE_MS = 45 * 1000;
 const READING_STAGE = "กำลังอ่านสลิป";
 
 function describeLoading(msg: LoggerMessage): SlipOcrProgress | null {
@@ -139,9 +140,10 @@ export function getReaderCount(batchSize: number): number {
   const nav = typeof navigator === "undefined" ? undefined : navigator;
   const cores = typeof nav?.hardwareConcurrency === "number" ? nav.hardwareConcurrency : 4;
   const memoryGb = (nav as (Navigator & { deviceMemory?: number }) | undefined)?.deviceMemory;
-  if (cores < 4 || (memoryGb !== undefined && memoryGb < 3)) return 1;
   const isPhone = typeof window !== "undefined" && window.innerWidth < 768;
-  return batchSize > 1 && !isPhone && cores >= 8 ? 3 : 2;
+  // Phones and Android WebView run one WASM worker to avoid 150-250MB memory pressure and UI jank.
+  if (isPhone || cores < 4 || (memoryGb !== undefined && memoryGb < 4)) return 1;
+  return batchSize > 1 && cores >= 8 ? 3 : 2;
 }
 
 async function startWorker(): Promise<void> {
@@ -232,9 +234,10 @@ function recognize(image: Blob): Promise<string> {
 function scheduleIdleCleanup(): void {
   if (typeof window === "undefined") return;
   if (idleTimerId !== null) window.clearTimeout(idleTimerId);
+  const isPhone = window.innerWidth < 768;
   idleTimerId = window.setTimeout(() => {
     if (activeReads === 0) void terminateWarmOcrWorker();
-  }, IDLE_TERMINATE_MS);
+  }, isPhone ? IDLE_TERMINATE_MOBILE_MS : IDLE_TERMINATE_DESKTOP_MS);
 }
 
 export async function terminateWarmOcrWorker(): Promise<void> {

@@ -462,13 +462,15 @@ export function App() {
     void loadMonthData(month);
   }, [authState, month, loadMonthData]);
 
+  // Prewarm WebAssembly OCR only on desktop browsers; phones & Android WebView load lazily on demand
+  // so they never burn ~150MB RAM or stall typing/animations on startup.
   useEffect(() => {
-    if (authState !== "authenticated") return;
+    if (authState !== "authenticated" || !isDesktop || getNativeApp()) return;
     const timer = window.setTimeout(() => {
       prewarmSlipOcr();
-    }, 800);
+    }, 1500);
     return () => window.clearTimeout(timer);
-  }, [authState]);
+  }, [authState, isDesktop]);
 
   const handleDeleteAllTransactions = useCallback(async () => {
     setDeletingAll(true);
@@ -1415,25 +1417,27 @@ export function App() {
         onAssignCategory={(ids, category) => void handleQuickAssignCategory(ids, category)}
       />
 
-      <FolderWatcherPanel
-        open={foldersOpen}
-        onClose={() => setFoldersOpen(false)}
-        user={authUser}
-        onUserUpdated={setAuthUser}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onDeleteAllTransactions={handleDeleteAllTransactions}
-        deletingAll={deletingAll}
-        onLogout={() => void handleLogout()}
-        ocrProcessing={ocrProcessing}
-        autoSave={autoSave}
-        onToggleAutoSave={toggleAutoSave}
-        onActiveCountChange={setActiveFolderCount}
-        onPendingPermissionChange={setPendingFolders}
-        reconnectTrigger={folderReconnectTrigger}
-        onNewSlipsDetected={handleFilesSelected}
-        onNotify={pushToast}
-      />
+      {!nativeApp && (
+        <FolderWatcherPanel
+          open={foldersOpen}
+          onClose={() => setFoldersOpen(false)}
+          user={authUser}
+          onUserUpdated={setAuthUser}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onDeleteAllTransactions={handleDeleteAllTransactions}
+          deletingAll={deletingAll}
+          onLogout={() => void handleLogout()}
+          ocrProcessing={ocrProcessing}
+          autoSave={autoSave}
+          onToggleAutoSave={toggleAutoSave}
+          onActiveCountChange={setActiveFolderCount}
+          onPendingPermissionChange={setPendingFolders}
+          reconnectTrigger={folderReconnectTrigger}
+          onNewSlipsDetected={handleFilesSelected}
+          onNotify={pushToast}
+        />
+      )}
 
       <TransactionDetailModal
         transaction={selectedTx}

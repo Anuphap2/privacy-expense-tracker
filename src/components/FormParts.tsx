@@ -89,13 +89,18 @@ export function AmountInput({
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     const raw = event.target.value;
     const caret = event.target.selectionStart ?? raw.length;
-    const nonCommaBeforeCaret = raw.slice(0, caret).replace(/[^\d.]/g, "").length;
+    const atEnd = caret >= raw.length;
     const formatted = formatAmountInput(raw);
     onChange(formatted);
 
+    // Avoid calling setSelectionRange when typing at the end: on Android WebView,
+    // programmatic selection updates force an IME IPC roundtrip on every single keystroke.
+    if (atEnd) return;
+
+    const nonCommaBeforeCaret = raw.slice(0, caret).replace(/[^\d.]/g, "").length;
     window.requestAnimationFrame(() => {
       const el = inputRef.current;
-      if (!el) return;
+      if (!el || document.activeElement !== el) return;
       let seen = 0;
       let nextPos = formatted.length;
       for (let i = 0; i < formatted.length; i += 1) {
@@ -107,9 +112,6 @@ export function AmountInput({
           seen += 1;
         }
       }
-      if (seen >= nonCommaBeforeCaret && nextPos === formatted.length) {
-        nextPos = formatted.length;
-      }
       try {
         el.setSelectionRange(nextPos, nextPos);
       } catch {
@@ -120,6 +122,11 @@ export function AmountInput({
 
   const height = size === "lg" ? 68 : 58;
   const fontSize = size === "lg" ? 34 : 26;
+  // Avoid slamming open the mobile soft keyboard mid-modal animation; only autofocus with a physical keyboard/pointer.
+  const shouldAutoFocus =
+    Boolean(autoFocus) &&
+    typeof window !== "undefined" &&
+    window.matchMedia("(pointer: fine)").matches;
 
   return (
     <div className="relative flex items-center">
@@ -136,7 +143,7 @@ export function AmountInput({
         type="text"
         inputMode="decimal"
         autoComplete="off"
-        autoFocus={autoFocus}
+        autoFocus={shouldAutoFocus}
         required={required}
         disabled={disabled}
         value={value}

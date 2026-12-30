@@ -39,9 +39,11 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -348,12 +350,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         ) { innerPadding ->
+            // Snap WebView height ONCE to the final IME height instead of resizing it on every
+            // keyboard animation frame (per-frame WebView resize causes 150-300ms jank on Android).
+            val density = LocalDensity.current
+            val imeTargetBottomPx = WindowInsets.imeAnimationTarget.getBottom(density)
+            val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+            val imeExtraBottomDp = with(density) {
+                (imeTargetBottomPx - navBottomPx).coerceAtLeast(0).toDp()
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
-                    .imePadding()
+                    .padding(bottom = imeExtraBottomDp)
             ) {
                 // Keep WebView alive across tab switches (saves battery & mobile data)
                 WebLedgerScreen(

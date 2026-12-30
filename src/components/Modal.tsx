@@ -127,7 +127,7 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-heading"
-        className="sheet max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl bg-[var(--bg-surface)] text-[var(--text-ink)] outline-none sm:rounded-3xl"
+        className="sheet max-h-[92%] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl bg-[var(--bg-surface)] text-[var(--text-ink)] outline-none sm:rounded-3xl"
       >
         <div className="sticky top-0 z-10 flex items-center justify-between bg-[var(--bg-surface)] py-2 pr-2.5 pl-5">
           <h2 id="modal-heading" className="text-[17px] font-semibold">
