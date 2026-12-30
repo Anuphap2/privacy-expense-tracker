@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Battery-optimized always-on watcher for NEW images entering watched slip folders:
  * 1. Event-driven MediaStore ContentUriTrigger (0% CPU when idle; fires 0.5-3s after a bank saves a slip).
- * 2. Gentle 15-minute periodic safety net (metadata-only check, 0 MB OCR if no new image arrived).
+ * 2. Gentle 60-minute periodic safety net when battery is not low (metadata-only check, 0 MB OCR if no new image arrived).
  */
 object SlipWorkScheduler {
 
@@ -34,9 +34,10 @@ object SlipWorkScheduler {
 
         val periodicConstraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiresBatteryNotLow(true)
             .build()
 
-        val periodic = PeriodicWorkRequestBuilder<SlipFolderScanWorker>(15, TimeUnit.MINUTES)
+        val periodic = PeriodicWorkRequestBuilder<SlipFolderScanWorker>(60, TimeUnit.MINUTES)
             .setConstraints(periodicConstraints)
             .setInputData(workDataOf(SlipFolderScanWorker.KEY_MANUAL to false))
             .build()

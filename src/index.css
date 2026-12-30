@@ -193,8 +193,13 @@
   body {
     background-color: var(--bg-canvas);
     background-image: var(--canvas-bg);
-    background-attachment: fixed;
     color: var(--text-ink);
+  }
+
+  @media (min-width: 1024px) {
+    body {
+      background-attachment: fixed;
+    }
   }
 
   a[href],
