@@ -1,0 +1,327 @@
+package app.slipledger.android.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+
+/**
+ * Lightweight, bounded SharedPreferences store.
+ * - Uses applicationContext only (never leaks an Activity).
+ * - Caps seen file keys (5,000), dedup fingerprints (120), and sync logs (20) so RAM/disk never grows unbounded.
+ */
+class SyncStore private constructor(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun getApiBaseUrl(): String {
+        val raw = prefs.getString(KEY_API_BASE_URL, DEFAULT_API_BASE_URL)
+            ?.trim()
+            ?.trimEnd('/')
+        return if (!raw.isNullOrEmpty() && raw.startsWith("https://")) raw else DEFAULT_API_BASE_URL
+    }
+
+    @Synchronized
+    fun setApiBaseUrl(url: String) {
+        val normalized = url.trim().trimEnd('/')
+        if (normalized.startsWith("https://")) {
+            prefs.edit().putString(KEY_API_BASE_URL, normalized).apply()
+        }
+    }
+
+    @Synchronized
+    fun isNotificationAutoSyncEnabled(): Boolean =
+        prefs.getBoolean(KEY_NOTIF_ENABLED, true)
+
+    @Synchronized
+    fun setNotificationAutoSyncEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIF_ENABLED, enabled).apply()
+    }
+
+    @Synchronized
+    fun isFolderWatchEnabled(): Boolean =
+        prefs.getBoolean(KEY_FOLDER_ENABLED, true)
+
+    @Synchronized
+    fun setFolderWatchEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FOLDER_ENABLED, enabled).apply()
+    }
+
+    @Synchronized
+    fun getSinceMonth(): String {
+        val saved = prefs.getString(KEY_SINCE_MONTH, null)
+        if (saved != null && MONTH_REGEX.matches(saved)) {
+            return saved
+        }
+        return currentBangkokMonth()
+    }
+
+    @Synchronized
+    fun setSinceMonth(monthValue: String) {
+        if (MONTH_REGEX.matches(monthValue)) {
+            prefs.edit().putString(KEY_SINCE_MONTH, monthValue).apply()
+        }
+    }
+
+    @Synchronized
+    fun getWatchedFolders(): List<WatchedFolderItem> {
+        val raw = prefs.getString(KEY_WATCHED_FOLDERS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val uri = obj.optString("uri", "")
+                    val name = obj.optString("name", "")
+                    if (uri.isNotEmpty()) {
+                        add(
+                            WatchedFolderItem(
+                                uriString = uri,
+                                displayName = name.ifBlank { "โฟลเดอร์สลิป" },
+                                addedAtMs = obj.optLong("addedAtMs", 0L)
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun addWatchedFolder(item: WatchedFolderItem) {
+        val existing = getWatchedFolders().filterNot { it.uriString == item.uriString }
+        val updated = existing + item
+        saveWatchedFolders(updated)
+    }
+
+    @Synchronized
+    fun removeWatchedFolder(uriString: String) {
+        val updated = getWatchedFolders().filterNot { it.uriString == uriString }
+        saveWatchedFolders(updated)
+    }
+
+    private fun saveWatchedFolders(items: List<WatchedFolderItem>) {
+        val arr = JSONArray()
+        for (item in items) {
+            arr.put(
+                JSONObject().apply {
+                    put("uri", item.uriString)
+                    put("name", item.displayName)
+                    put("addedAtMs", item.addedAtMs)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_WATCHED_FOLDERS, arr.toString()).apply()
+    }
+
+    @Synchronized
+    fun getSeenFileKeys(): MutableSet<String> {
+        val raw = prefs.getString(KEY_SEEN_FILES, null) ?: return LinkedHashSet()
+        return try {
+            val arr = JSONArray(raw)
+            val set = LinkedHashSet<String>(arr.length())
+            for (i in 0 until arr.length()) {
+                val key = arr.optString(i, "")
+                if (key.isNotEmpty()) set.add(key)
+            }
+            set
+        } catch (_: Exception) {
+            LinkedHashSet()
+        }
+    }
+
+    @Synchronized
+    fun markFilesSeen(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val merged = getSeenFileKeys()
+        for (k in keys) {
+            merged.remove(k)
+            merged.add(k)
+        }
+        val list = if (merged.size > MAX_SEEN_FILES) {
+            merged.toList().takeLast(MAX_SEEN_FILES)
+        } else {
+            merged.toList()
+        }
+        val arr = JSONArray()
+        for (k in list) arr.put(k)
+        prefs.edit().putString(KEY_SEEN_FILES, arr.toString()).apply()
+    }
+
+    @Synchronized
+    fun clearSeenFilesForRescan() {
+        prefs.edit().remove(KEY_SEEN_FILES).apply()
+    }
+
+    /**
+     * Prevents double-recording when BOTH a bank notification AND a saved slip image
+     * arrive for the same transfer within a +/- 5 minute window.
+     */
+    @Synchronized
+    fun isRecentlySyncedTransfer(type: String, amount: Double, timestampMs: Long): Boolean {
+        val items = loadRecentFingerprints()
+        val cents = kotlin.math.round(amount * 100.0).toLong()
+        return items.any { fp ->
+            fp.type == type &&
+                fp.amountCents == cents &&
+                abs(fp.timestampMs - timestampMs) <= CROSS_SOURCE_DEDUP_WINDOW_MS
+        }
+    }
+
+    @Synchronized
+    fun recordSyncedTransfer(type: String, amount: Double, timestampMs: Long, hash: String) {
+        val cents = kotlin.math.round(amount * 100.0).toLong()
+        val current = loadRecentFingerprints().toMutableList()
+        if (current.none { it.hash == hash }) {
+            current.add(TxFingerprint(type = type, amountCents = cents, timestampMs = timestampMs, hash = hash))
+        }
+        val trimmed = if (current.size > MAX_FINGERPRINTS) {
+            current.takeLast(MAX_FINGERPRINTS)
+        } else {
+            current
+        }
+        val arr = JSONArray()
+        for (fp in trimmed) {
+            arr.put(
+                JSONObject().apply {
+                    put("type", fp.type)
+                    put("cents", fp.amountCents)
+                    put("ts", fp.timestampMs)
+                    put("hash", fp.hash)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_RECENT_FINGERPRINTS, arr.toString()).apply()
+    }
+
+    private data class TxFingerprint(
+        val type: String,
+        val amountCents: Long,
+        val timestampMs: Long,
+        val hash: String
+    )
+
+    private fun loadRecentFingerprints(): List<TxFingerprint> {
+        val raw = prefs.getString(KEY_RECENT_FINGERPRINTS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    add(
+                        TxFingerprint(
+                            type = obj.optString("type", "expense"),
+                            amountCents = obj.optLong("cents", 0L),
+                            timestampMs = obj.optLong("ts", 0L),
+                            hash = obj.optString("hash", "")
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun getSyncLogs(): List<SyncLogEntry> {
+        val raw = prefs.getString(KEY_SYNC_LOGS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    add(
+                        SyncLogEntry(
+                            id = obj.optString("id", ""),
+                            source = obj.optString("source", "slip"),
+                            type = obj.optString("type", "expense"),
+                            amount = obj.optDouble("amount", 0.0),
+                            note = obj.optString("note", ""),
+                            category = obj.optString("category", "ทั่วไป"),
+                            timestampMs = obj.optLong("ts", 0L)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun appendSyncLog(entry: SyncLogEntry) {
+        val updated = (listOf(entry) + getSyncLogs()).take(MAX_SYNC_LOGS)
+        val arr = JSONArray()
+        for (item in updated) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("source", item.source)
+                    put("type", item.type)
+                    put("amount", item.amount)
+                    put("note", item.note)
+                    put("category", item.category)
+                    put("ts", item.timestampMs)
+                }
+            )
+        }
+        prefs.edit()
+            .putString(KEY_SYNC_LOGS, arr.toString())
+            .putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis())
+            .apply()
+    }
+
+    @Synchronized
+    fun getLastScanTimestampMs(): Long = prefs.getLong(KEY_LAST_SCAN_MS, 0L)
+
+    @Synchronized
+    fun setLastScanTimestampMs(ts: Long) {
+        prefs.edit().putLong(KEY_LAST_SCAN_MS, ts).apply()
+    }
+
+    companion object {
+        const val DEFAULT_API_BASE_URL = "https://privacy-expense-tracker.syncspace-api.workers.dev"
+        private const val PREFS_NAME = "slipledger_sync_prefs_v1"
+        private const val KEY_API_BASE_URL = "api_base_url"
+        private const val KEY_NOTIF_ENABLED = "notif_auto_sync"
+        private const val KEY_FOLDER_ENABLED = "folder_watch_enabled"
+        private const val KEY_SINCE_MONTH = "since_month"
+        private const val KEY_WATCHED_FOLDERS = "watched_folders"
+        private const val KEY_SEEN_FILES = "seen_file_keys"
+        private const val KEY_RECENT_FINGERPRINTS = "recent_tx_fingerprints"
+        private const val KEY_SYNC_LOGS = "sync_logs"
+        private const val KEY_LAST_SYNC_MS = "last_sync_ms"
+        private const val KEY_LAST_SCAN_MS = "last_scan_ms"
+
+        private const val MAX_SEEN_FILES = 5_000
+        private const val MAX_FINGERPRINTS = 120
+        private const val MAX_SYNC_LOGS = 20
+        private const val CROSS_SOURCE_DEDUP_WINDOW_MS = 5 * 60 * 1000L
+
+        private val MONTH_REGEX = Regex("^\\d{4}-\\d{2}$")
+        private val BANGKOK_ZONE = ZoneId.of("Asia/Bangkok")
+        private val MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM").withZone(BANGKOK_ZONE)
+
+        @Volatile
+        private var instance: SyncStore? = null
+
+        fun getInstance(context: Context): SyncStore {
+            return instance ?: synchronized(this) {
+                instance ?: SyncStore(context).also { instance = it }
+            }
+        }
+
+        fun currentBangkokMonth(nowMs: Long = System.currentTimeMillis()): String {
+            return MONTH_FORMATTER.format(Instant.ofEpochMilli(nowMs))
+        }
+    }
+}

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">SlipLedger</string>
+    <string name="notification_service_label">SlipLedger ดักแจ้งเตือนธนาคาร</string>
+</resources>
