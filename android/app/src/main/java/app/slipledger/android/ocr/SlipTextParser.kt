@@ -231,10 +231,16 @@ object SlipTextParser {
             val monthKey = m.groupValues[2].replace(" ", "")
             val month = THAI_MONTHS[monthKey] ?: THAI_MONTHS[monthKey.replace(".", "")]
             val rawYear = m.groupValues[3].toIntOrNull()
-            val hour = m.groupValues[4].toIntOrNull() ?: 12
-            val minute = m.groupValues[5].toIntOrNull() ?: 0
             if (day != null && month != null && rawYear != null) {
                 val ceYear = normalizeYear(rawYear, preferBuddhist = true)
+                val (hour, minute) = resolveHourMinute(
+                    m.groupValues[4].toIntOrNull(),
+                    m.groupValues[5].toIntOrNull(),
+                    ceYear,
+                    month,
+                    day,
+                    fallbackMs
+                )
                 buildIsoMs(ceYear, month, day, hour, minute)?.let { return it }
             }
         }
@@ -248,10 +254,16 @@ object SlipTextParser {
             val day = m.groupValues[1].toIntOrNull()
             val month = ENG_MONTHS[m.groupValues[2].lowercase()]
             val rawYear = m.groupValues[3].toIntOrNull()
-            val hour = m.groupValues[4].toIntOrNull() ?: 12
-            val minute = m.groupValues[5].toIntOrNull() ?: 0
             if (day != null && month != null && rawYear != null) {
                 val ceYear = normalizeYear(rawYear, preferBuddhist = false)
+                val (hour, minute) = resolveHourMinute(
+                    m.groupValues[4].toIntOrNull(),
+                    m.groupValues[5].toIntOrNull(),
+                    ceYear,
+                    month,
+                    day,
+                    fallbackMs
+                )
                 buildIsoMs(ceYear, month, day, hour, minute)?.let { return it }
             }
         }
@@ -262,15 +274,44 @@ object SlipTextParser {
             val day = m.groupValues[1].toIntOrNull()
             val month = m.groupValues[2].toIntOrNull()
             val rawYear = m.groupValues[3].toIntOrNull()
-            val hour = m.groupValues[4].toIntOrNull() ?: 12
-            val minute = m.groupValues[5].toIntOrNull() ?: 0
             if (day != null && month != null && rawYear != null && month in 1..12 && day in 1..31) {
                 val ceYear = normalizeYear(rawYear, preferBuddhist = rawYear >= 2400 || rawYear >= 60)
+                val (hour, minute) = resolveHourMinute(
+                    m.groupValues[4].toIntOrNull(),
+                    m.groupValues[5].toIntOrNull(),
+                    ceYear,
+                    month,
+                    day,
+                    fallbackMs
+                )
                 buildIsoMs(ceYear, month, day, hour, minute)?.let { return it }
             }
         }
 
         return fallbackMs
+    }
+
+    /**
+     * When OCR reads a slip date without HH:mm, inherit the file timestamp's hour/minute if
+     * it falls on the same Bangkok calendar day so cross-source dedup against notifications still matches.
+     */
+    private fun resolveHourMinute(
+        parsedHour: Int?,
+        parsedMinute: Int?,
+        year: Int,
+        month: Int,
+        day: Int,
+        fallbackMs: Long
+    ): Pair<Int, Int> {
+        if (parsedHour != null && parsedMinute != null) {
+            return parsedHour to parsedMinute
+        }
+        val fb = Instant.ofEpochMilli(fallbackMs).atOffset(BANGKOK_OFFSET)
+        return if (fb.year == year && fb.monthValue == month && fb.dayOfMonth == day) {
+            fb.hour to fb.minute
+        } else {
+            12 to 0
+        }
     }
 
     private fun normalizeYear(rawYear: Int, preferBuddhist: Boolean): Int {

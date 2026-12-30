@@ -3,12 +3,19 @@ package app.slipledger.android.data
 /** Uploads one parsed transaction and keeps the local dedup list, log and pending queue in step. */
 object TransactionUploader {
 
+    private val uploadLock = Any()
+
     fun upload(
         store: SyncStore,
         payload: ParsedTransactionPayload,
         source: String,
         queueIfUnsent: Boolean
-    ): SyncUploadResult {
+    ): SyncUploadResult = synchronized(uploadLock) {
+        // Serialized check prevents notification + folder scan + share intents from racing each other
+        if (store.isRecentlySyncedTransfer(payload.type, payload.amount, payload.eventTimestampMs)) {
+            return@synchronized SyncUploadResult.Duplicate
+        }
+
         val result = SlipLedgerApi.postTransaction(store.getApiBaseUrl(), payload)
         when (result) {
             is SyncUploadResult.Created -> {
@@ -30,11 +37,11 @@ object TransactionUploader {
             is SyncUploadResult.Failure ->
                 if (result.retryable && queueIfUnsent) store.addPendingUpload(payload)
         }
-        return result
+        result
     }
 
     /** Sends everything waiting in the queue. Returns how many new transactions were created. */
-    fun flushPending(store: SyncStore): Int {
+    fun flushPending(store: SyncStore): Int = synchronized(uploadLock) {
         var created = 0
         for (payload in store.getPendingUploads()) {
             // The same transfer may have arrived from the other source in the meantime
@@ -48,14 +55,14 @@ object TransactionUploader {
                     store.removePendingUpload(payload.slipHash)
                 }
                 SyncUploadResult.Duplicate -> store.removePendingUpload(payload.slipHash)
-                SyncUploadResult.AuthRequired -> return created
+                SyncUploadResult.AuthRequired -> return@synchronized created
                 is SyncUploadResult.Failure -> {
-                    if (result.retryable) return created
+                    if (result.retryable) return@synchronized created
                     store.removePendingUpload(payload.slipHash)
                 }
             }
         }
-        return created
+        created
     }
 
     private fun markSynced(store: SyncStore, payload: ParsedTransactionPayload) {

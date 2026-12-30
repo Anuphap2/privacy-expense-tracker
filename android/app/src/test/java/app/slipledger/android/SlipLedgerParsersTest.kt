@@ -111,4 +111,26 @@ class SlipLedgerParsersTest {
         assertTrue(FilenameTimestampParser.isSupportedImageName("KTB_123.JPG"))
         assertFalse(FilenameTimestampParser.isSupportedImageName(".pending-123.jpg"))
     }
+
+    @Test
+    fun inheritsFallbackTimeWhenSlipDateHasNoClockOnSameDay() {
+        val raw = """
+            K PLUS
+            30 ธ.ค. 2569
+            ไปยัง ร้านกาแฟ
+            จำนวนเงิน 85.00 บาท
+        """.trimIndent()
+
+        // Same Bangkok calendar day (2026-12-30 17:42+07:00 = 2026-12-30T10:42:00Z)
+        val sameDayFallback = Instant.parse("2026-12-30T10:42:35Z").toEpochMilli()
+        val parsedSameDay = SlipTextParser.parseSlipText(raw, fallbackTimestampMs = sameDayFallback)
+        assertNotNull(parsedSameDay)
+        assertEquals("2026-12-30T10:42:00Z", parsedSameDay!!.transactionDateIso)
+
+        // Different day should still fall back to 12:00 Bangkok (05:00Z)
+        val otherDayFallback = Instant.parse("2026-12-31T10:42:35Z").toEpochMilli()
+        val parsedOtherDay = SlipTextParser.parseSlipText(raw, fallbackTimestampMs = otherDayFallback)
+        assertNotNull(parsedOtherDay)
+        assertEquals("2026-12-30T05:00:00Z", parsedOtherDay!!.transactionDateIso)
+    }
 }

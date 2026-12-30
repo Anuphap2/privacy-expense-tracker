@@ -65,6 +65,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import app.slipledger.android.data.DeleteAllResult
 import app.slipledger.android.data.SlipLedgerApi
 import app.slipledger.android.data.SyncStore
 import app.slipledger.android.data.SyncUploadResult
@@ -120,6 +121,10 @@ class MainActivity : ComponentActivity() {
         onOpenAutoSync = {
             refreshUiState()
             selectedTab = 1
+        },
+        onClearLocalSyncCache = {
+            store.clearAllLocalSyncState()
+            refreshUiState()
         }
     )
 
@@ -395,6 +400,9 @@ class MainActivity : ComponentActivity() {
                                 store.clearSeenFilesForRescan()
                                 triggerManualScan()
                             },
+                            onDeleteAllData = {
+                                handleDeleteAllData()
+                            },
                             onSignIn = { selectedTab = 0 },
                             onRequestIgnoreBattery = {
                                 requestBatteryOptimizationExemption()
@@ -439,6 +447,40 @@ class MainActivity : ComponentActivity() {
             store.setDarkTheme(dark)
         }
         refreshUiState()
+    }
+
+    private fun handleDeleteAllData() {
+        if (uiState.isDeletingAll) return
+        uiState = uiState.copy(isDeletingAll = true)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = SlipLedgerApi.deleteAllTransactions(store.getApiBaseUrl())
+            if (result is DeleteAllResult.Deleted) {
+                store.clearAllLocalSyncState()
+            }
+            withContext(Dispatchers.Main) {
+                uiState = uiState.copy(isDeletingAll = false)
+                refreshUiState()
+                when (result) {
+                    is DeleteAllResult.Deleted -> {
+                        webReloadToken++
+                        showToast(
+                            if (result.count > 0) {
+                                "ลบข้อมูลทั้งหมดแล้ว ${result.count} รายการ"
+                            } else {
+                                "ล้างข้อมูลและแคชเรียบร้อยแล้ว"
+                            }
+                        )
+                    }
+                    DeleteAllResult.AuthRequired -> {
+                        showToast("กรุณาเข้าสู่ระบบในแท็บรายการก่อน")
+                        selectedTab = 0
+                    }
+                    is DeleteAllResult.Failure -> {
+                        showToast("ลบข้อมูลไม่สำเร็จ: ${result.message}")
+                    }
+                }
+            }
+        }
     }
 
     private fun handleWebSignedIn() {

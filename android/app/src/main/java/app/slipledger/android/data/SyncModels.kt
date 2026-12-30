@@ -63,3 +63,9 @@ sealed class SyncUploadResult {
     data object AuthRequired : SyncUploadResult()
     data class Failure(val message: String, val retryable: Boolean) : SyncUploadResult()
 }
+
+sealed class DeleteAllResult {
+    data class Deleted(val count: Int) : DeleteAllResult()
+    data object AuthRequired : DeleteAllResult()
+    data class Failure(val message: String) : DeleteAllResult()
+}

@@ -177,6 +177,18 @@ class SyncStore private constructor(context: Context) {
         prefs.edit().remove(KEY_SEEN_FILES).apply()
     }
 
+    /** Clears seen files, dedup fingerprints, pending queue, and sync logs while keeping folders and settings. */
+    @Synchronized
+    fun clearAllLocalSyncState() {
+        prefs.edit()
+            .remove(KEY_SEEN_FILES)
+            .remove(KEY_RECENT_FINGERPRINTS)
+            .remove(KEY_PENDING_UPLOADS)
+            .remove(KEY_SYNC_LOGS)
+            .remove(KEY_LAST_SCAN_MS)
+            .apply()
+    }
+
     /**
      * Prevents double-recording when BOTH a bank notification AND a saved slip image
      * arrive for the same transfer within a +/- 5 minute window.
@@ -355,7 +367,7 @@ class SyncStore private constructor(context: Context) {
         private const val MAX_FINGERPRINTS = 120
         private const val MAX_SYNC_LOGS = 20
         private const val MAX_PENDING_UPLOADS = 200
-        private const val CROSS_SOURCE_DEDUP_WINDOW_MS = 5 * 60 * 1000L
+        private const val CROSS_SOURCE_DEDUP_WINDOW_MS = 10 * 60 * 1000L
 
         private val MONTH_REGEX = Regex("^\\d{4}-\\d{2}$")
         private val BANGKOK_ZONE = ZoneId.of("Asia/Bangkok")

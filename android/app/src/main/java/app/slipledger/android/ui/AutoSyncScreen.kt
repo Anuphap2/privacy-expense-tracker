@@ -85,7 +85,8 @@ data class AutoSyncUiState(
     val scanProgressText: String?,
     val lastScanMs: Long,
     val signInRequired: Boolean,
-    val pendingUploads: Int
+    val pendingUploads: Int,
+    val isDeletingAll: Boolean = false
 )
 
 private val BANGKOK_ZONE = ZoneId.of("Asia/Bangkok")
@@ -137,6 +138,7 @@ fun AutoSyncScreen(
     onChangeSinceMonth: (String) -> Unit,
     onScanNow: () -> Unit,
     onRescanAll: () -> Unit,
+    onDeleteAllData: () -> Unit,
     onSignIn: () -> Unit,
     onRequestIgnoreBattery: () -> Unit,
     modifier: Modifier = Modifier
@@ -150,6 +152,7 @@ fun AutoSyncScreen(
             (state.folderWatchEnabled && state.watchedFolders.isNotEmpty())
         )
     var confirmRescan by remember { mutableStateOf(false) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -841,6 +844,88 @@ fun AutoSyncScreen(
                 }
             }
         }
+
+        // 6. Delete all data (for testing)
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = "ล้างข้อมูลสำหรับทดสอบ",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.inkPrimary
+                        )
+                        Text(
+                            text = "ลบรายการรับ-จ่ายทั้งหมดบนเซิร์ฟเวอร์ และล้างแคชสลิปในเครื่องนี้",
+                            fontSize = 12.sp,
+                            color = colors.inkSecondary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { confirmDeleteAll = true },
+                        enabled = !state.isDeletingAll && !state.isScanning,
+                        border = BorderStroke(1.dp, colors.expenseRed.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = colors.expenseRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (state.isDeletingAll) "กำลังลบข้อมูลทั้งหมด..." else "ลบข้อมูลทั้งหมด",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.expenseRed
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmDeleteAll) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteAll = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.inkPrimary,
+            textContentColor = colors.inkSecondary,
+            title = { Text("ลบข้อมูลทั้งหมด?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    "รายการรับ-จ่ายทุกเดือนบนเซิร์ฟเวอร์ รวมถึงประวัติสลิปที่เคยอ่านในเครื่องนี้จะถูกลบทั้งหมด ไม่สามารถกู้คืนได้",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteAll = false
+                    onDeleteAllData()
+                }) { Text("ยืนยันลบทั้งหมด", color = colors.expenseRed, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteAll = false }) {
+                    Text("ยกเลิก", color = colors.inkSecondary)
+                }
+            }
+        )
     }
 
     if (confirmRescan) {

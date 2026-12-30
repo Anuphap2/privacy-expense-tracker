@@ -97,4 +97,38 @@ object SlipLedgerApi {
             SyncUploadResult.Failure(e.message ?: "Network error", retryable = true)
         }
     }
+
+    fun deleteAllTransactions(baseUrl: String): DeleteAllResult {
+        val session = currentSession(baseUrl) ?: return DeleteAllResult.AuthRequired
+
+        val request = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/transactions?confirm=all")
+            .header("Accept", "application/json")
+            .header("Cookie", session)
+            .delete()
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                when (response.code) {
+                    200 -> {
+                        val count = try {
+                            JSONObject(rawBody).optInt("count", 0)
+                        } catch (_: Exception) {
+                            0
+                        }
+                        DeleteAllResult.Deleted(count)
+                    }
+                    401 -> {
+                        rejectedSession = session
+                        DeleteAllResult.AuthRequired
+                    }
+                    else -> DeleteAllResult.Failure("HTTP ${response.code}")
+                }
+            }
+        } catch (e: IOException) {
+            DeleteAllResult.Failure(e.message ?: "Network error")
+        }
+    }
 }

@@ -12,7 +12,8 @@ class WebAppBridge(
     private val isDarkTheme: () -> Boolean,
     private val onThemeChanged: (Boolean) -> Unit,
     private val onSignedIn: () -> Unit,
-    private val onOpenAutoSync: () -> Unit
+    private val onOpenAutoSync: () -> Unit,
+    private val onClearLocalSyncCache: () -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -33,6 +34,11 @@ class WebAppBridge(
     @JavascriptInterface
     fun openAutoSync() {
         mainHandler.post { onOpenAutoSync() }
+    }
+
+    @JavascriptInterface
+    fun clearLocalSyncCache() {
+        mainHandler.post { onClearLocalSyncCache() }
     }
 
     companion object {
