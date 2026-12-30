@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FolderSync, Moon, Sun } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderSync, LogOut, Moon, Sun } from "lucide-react";
 import {
   ApiError,
   createTransaction,
   deleteTransaction,
+  fetchAuthStatus,
   fetchTransactions,
+  logoutSession,
   updateTransaction,
 } from "./lib/api";
 import {
@@ -28,6 +30,7 @@ import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
 import { DogMascot } from "./components/DogMascot";
 import { EditTransactionModal } from "./components/EditTransactionModal";
 import { FolderWatcherPanel } from "./components/FolderWatcherPanel";
+import { LoginScreen } from "./components/LoginScreen";
 import { QuickEntryModal } from "./components/QuickEntryModal";
 import { SlipDropzone } from "./components/SlipDropzone";
 import { ToastContainer, type ToastItem, type ToastVariant } from "./components/ToastContainer";
@@ -54,6 +57,10 @@ const EMPTY_SUMMARY: MonthlySummary = {
 };
 
 export function App() {
+  const [authState, setAuthState] = useState<"checking" | "unauthenticated" | "authenticated">(
+    "checking"
+  );
+  const [authConfigured, setAuthConfigured] = useState(true);
   const [month, setMonth] = useState<string>(() => getCurrentMonthValue());
   const [theme, setTheme] = useState<ThemeMode>(() => loadInitialTheme());
   const [summary, setSummary] = useState<MonthlySummary>(EMPTY_SUMMARY);
@@ -130,6 +137,10 @@ export function App() {
       setSummary(data.summary);
       setTransactions(data.transactions);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthState("unauthenticated");
+        return;
+      }
       setTxError(err instanceof Error ? err.message : "โหลดรายการไม่สำเร็จ");
     } finally {
       setLoadingTx(false);
@@ -145,14 +156,43 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void loadMonthData(month);
-  }, [month, loadMonthData]);
+    let active = true;
+    fetchAuthStatus()
+      .then((res) => {
+        if (!active) return;
+        setAuthConfigured(res.configured);
+        setAuthState(res.authenticated ? "authenticated" : "unauthenticated");
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthState("unauthenticated");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
+    if (authState !== "authenticated") return;
+    void loadMonthData(month);
+  }, [authState, month, loadMonthData]);
+
+  useEffect(() => {
+    if (authState !== "authenticated") return;
     const timer = window.setTimeout(() => {
       prewarmSlipOcr();
     }, 800);
     return () => window.clearTimeout(timer);
+  }, [authState]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await logoutSession();
+    } finally {
+      setTransactions([]);
+      setSummary(EMPTY_SUMMARY);
+      setAuthState("unauthenticated");
+    }
   }, []);
 
   const toggleAutoSave = useCallback(() => {
@@ -491,6 +531,28 @@ export function App() {
     }
   }
 
+  if (authState === "checking") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-muted)]">
+        <div className="flex flex-col items-center gap-3">
+          <DogMascot mood="sniffing" size={56} />
+          <p className="text-sm font-medium">กำลังตรวจสอบสิทธิ์...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authState === "unauthenticated") {
+    return (
+      <LoginScreen
+        theme={theme}
+        configured={authConfigured}
+        onToggleTheme={toggleTheme}
+        onAuthenticated={() => setAuthState("authenticated")}
+      />
+    );
+  }
+
   const mascotMood = ocrProcessing
     ? "sniffing"
     : summary.count === 0
@@ -575,6 +637,16 @@ export function App() {
                   className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-text)]"
                 />
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              aria-label="ออกจากระบบ"
+              title="ออกจากระบบ"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] transition-colors hover:bg-[var(--expense-tint)] hover:text-[var(--expense-ink)]"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>

@@ -52,6 +52,25 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
+export async function fetchAuthStatus(): Promise<{ authenticated: boolean; configured: boolean }> {
+  return requestJson<{ authenticated: boolean; configured: boolean }>("/api/auth/me", {
+    method: "GET",
+  });
+}
+
+export async function loginWithPassword(password: string): Promise<void> {
+  await requestJson<{ authenticated: boolean }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function logoutSession(): Promise<void> {
+  await requestJson<{ authenticated: boolean }>("/api/auth/logout", {
+    method: "POST",
+  });
+}
+
 export async function fetchTransactions(month: string): Promise<TransactionsResponse> {
   const params = new URLSearchParams({ month });
   return requestJson<TransactionsResponse>(`/api/transactions?${params.toString()}`, {
