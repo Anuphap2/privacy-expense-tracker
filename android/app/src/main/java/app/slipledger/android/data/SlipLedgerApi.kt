@@ -13,7 +13,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Single shared OkHttpClient across the entire app (avoids socket/thread pool leaks).
  * Privacy rule: sends ONLY JSON metadata/numbers, NEVER slip images.
- * Signs requests with the session the user opened on the web tab.
+ * Signs requests with the WebView session cookie, backed by SyncStore so background
+ * NotificationListenerService and WorkManager still work reliably when the app is minimized.
  */
 object SlipLedgerApi {
 
@@ -41,18 +42,34 @@ object SlipLedgerApi {
             ?.map { it.trim() }
             ?.firstOrNull { it.startsWith("$SESSION_COOKIE=") && it.length > SESSION_COOKIE.length + 1 }
 
-    private fun currentSession(baseUrl: String): String? {
+    /** Reads the live WebView cookie (if available) and caches it in SyncStore for background use. */
+    fun syncSessionFromWebView(store: SyncStore): String? {
+        val baseUrl = store.getApiBaseUrl()
         val header = runCatching { CookieManager.getInstance().getCookie(baseUrl) }.getOrNull()
-        return findSessionCookie(header)?.takeIf { it != rejectedSession }
+        val webCookie = findSessionCookie(header)
+        if (webCookie != null && webCookie != rejectedSession) {
+            store.saveSessionCookie(webCookie)
+            return webCookie
+        }
+        return null
     }
 
-    fun hasSession(baseUrl: String): Boolean = currentSession(baseUrl) != null
+    private fun currentSession(store: SyncStore): String? {
+        val fromWeb = syncSessionFromWebView(store)
+        if (fromWeb != null) return fromWeb
+        return store.getSavedSessionCookie()?.takeIf { it != rejectedSession }
+    }
+
+    fun hasSession(store: SyncStore): Boolean = currentSession(store) != null
 
     fun postTransaction(
-        baseUrl: String,
-        payload: ParsedTransactionPayload
+        store: SyncStore,
+        payload: ParsedTransactionPayload,
+        source: String
     ): SyncUploadResult {
-        val session = currentSession(baseUrl) ?: return SyncUploadResult.AuthRequired
+        val baseUrl = store.getApiBaseUrl()
+        val session = currentSession(store) ?: return SyncUploadResult.AuthRequired
+        val apiSource = if (source == TransactionUploader.SOURCE_NOTIFICATION) "notification" else "slip"
 
         val bodyJson = JSONObject().apply {
             put("amount", payload.amount)
@@ -60,6 +77,7 @@ object SlipLedgerApi {
             put("category", payload.category)
             put("note", payload.note)
             put("slip_hash", payload.slipHash)
+            put("source", apiSource)
             put("transaction_date", payload.transactionDateIso)
         }
 
@@ -86,6 +104,7 @@ object SlipLedgerApi {
                     409 -> SyncUploadResult.Duplicate
                     401 -> {
                         rejectedSession = session
+                        store.clearSessionCookie()
                         SyncUploadResult.AuthRequired
                     }
                     408, 429 -> SyncUploadResult.Failure("HTTP ${response.code}", retryable = true)
@@ -98,8 +117,9 @@ object SlipLedgerApi {
         }
     }
 
-    fun deleteAllTransactions(baseUrl: String): DeleteAllResult {
-        val session = currentSession(baseUrl) ?: return DeleteAllResult.AuthRequired
+    fun deleteAllTransactions(store: SyncStore): DeleteAllResult {
+        val baseUrl = store.getApiBaseUrl()
+        val session = currentSession(store) ?: return DeleteAllResult.AuthRequired
 
         val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/api/transactions?confirm=all")
@@ -122,6 +142,7 @@ object SlipLedgerApi {
                     }
                     401 -> {
                         rejectedSession = session
+                        store.clearSessionCookie()
                         DeleteAllResult.AuthRequired
                     }
                     else -> DeleteAllResult.Failure("HTTP ${response.code}")
@@ -132,8 +153,9 @@ object SlipLedgerApi {
         }
     }
 
-    fun logout(baseUrl: String) {
-        val session = currentSession(baseUrl)
+    fun logout(store: SyncStore) {
+        val baseUrl = store.getApiBaseUrl()
+        val session = currentSession(store)
         if (session != null) {
             val request = Request.Builder()
                 .url("${baseUrl.trimEnd('/')}/api/auth/logout")
@@ -143,6 +165,7 @@ object SlipLedgerApi {
                 .build()
             runCatching { client.newCall(request).execute().close() }
         }
+        store.clearSessionCookie()
         rejectedSession = null
     }
 }

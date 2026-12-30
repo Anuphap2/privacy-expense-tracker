@@ -60,10 +60,10 @@ class SlipFolderScanWorker(
 
     private suspend fun runScanLocked(store: SyncStore, isManual: Boolean): Result {
         // Without a session every upload fails, so do not spend battery on OCR
-        if (!SlipLedgerApi.hasSession(store.getApiBaseUrl())) {
+        if (!SlipLedgerApi.hasSession(store)) {
             return Result.success(workDataOf(OUT_AUTH_REQUIRED to true))
         }
-        val flushedCount = TransactionUploader.flushPending(store)
+        val flushedCount = TransactionUploader.flushPending(applicationContext, store)
         if (flushedCount > 0) {
             notifySynced()
         }
@@ -145,13 +145,21 @@ class SlipFolderScanWorker(
                 }
 
                 // Cross-source dedup: skip if BankNotificationListenerService already saved this transfer
-                if (store.isRecentlySyncedTransfer(parsed.type, parsed.amount, parsed.eventTimestampMs)) {
+                if (store.isDuplicateTransfer(
+                        TransactionUploader.SOURCE_SLIP,
+                        parsed.type,
+                        parsed.amount,
+                        parsed.eventTimestampMs,
+                        parsed.slipHash
+                    )
+                ) {
                     duplicateCount++
                     store.markFilesSeen(listOf(doc.key))
                     continue
                 }
 
                 val result = TransactionUploader.upload(
+                    applicationContext,
                     store,
                     parsed,
                     TransactionUploader.SOURCE_SLIP,

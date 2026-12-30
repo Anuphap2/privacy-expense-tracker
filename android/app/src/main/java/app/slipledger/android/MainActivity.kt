@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
 
     private var selectedTab by mutableIntStateOf(0)
     private var webReloadToken by mutableIntStateOf(0)
+    private var lastWebSyncMs by mutableStateOf(0L)
     private var toastMessage by mutableStateOf<String?>(null)
     private var pendingWebFileCallback: ValueCallback<Array<Uri>>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -116,6 +117,7 @@ class MainActivity : ComponentActivity() {
         AutoSyncUiState(
             darkTheme = false,
             notificationPermissionGranted = false,
+            postNotificationGranted = true,
             notificationEnabled = true,
             batteryOptimizedIgnored = true,
             watchedFolders = emptyList(),
@@ -139,8 +141,16 @@ class MainActivity : ComponentActivity() {
         onClearLocalSyncCache = {
             store.clearAllLocalSyncState()
             refreshUiState()
+        },
+        onRefreshSync = {
+            handleManualRefreshSync()
         }
     )
+
+    private val postNotificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            refreshUiState()
+        }
 
     private val webFileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
@@ -190,7 +200,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = SyncStore.getInstance(this)
+        lastWebSyncMs = store.getLastSyncTimestampMs()
+        SlipLedgerApi.syncSessionFromWebView(store)
         refreshUiState()
+        ensurePostNotificationPermission()
         observeManualScanWork()
         handleIncomingShareIntent(intent)
 
@@ -220,7 +233,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        SlipLedgerApi.syncSessionFromWebView(store)
         refreshUiState()
+        val latestSync = store.getLastSyncTimestampMs()
+        if (latestSync > lastWebSyncMs) {
+            lastWebSyncMs = latestSync
+            webReloadToken++
+        }
         if (store.getWatchedFolders().isNotEmpty()) {
             SlipWorkScheduler.scheduleBackgroundWatch(this)
             SlipWorkScheduler.enqueueQuickNewCheck(this)
@@ -228,8 +247,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        // Background uploads read the session from the cookie store, so save it before the app can be killed
+        // Persist the session cookie to both CookieManager disk storage and SyncStore
+        // so background NotificationListener & WorkManager keep working when the app is minimized.
         CookieManager.getInstance().flush()
+        SlipLedgerApi.syncSessionFromWebView(store)
         super.onPause()
     }
 
@@ -268,6 +289,7 @@ class MainActivity : ComponentActivity() {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) {
                     refreshUiState()
+                    lastWebSyncMs = store.getLastSyncTimestampMs()
                     webReloadToken++
                     showToast("บันทึกยอดใหม่จากเบื้องหลังแล้ว")
                 }
@@ -399,6 +421,9 @@ class MainActivity : ComponentActivity() {
                                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                                 }
                             },
+                            onRequestPostNotification = {
+                                requestPostNotificationPermissionOrOpenSettings()
+                            },
                             onToggleNotificationSync = { enabled ->
                                 store.setNotificationAutoSyncEnabled(enabled)
                                 refreshUiState()
@@ -473,7 +498,7 @@ class MainActivity : ComponentActivity() {
         if (uiState.isDeletingAll) return
         uiState = uiState.copy(isDeletingAll = true)
         lifecycleScope.launch(Dispatchers.IO) {
-            val result = SlipLedgerApi.deleteAllTransactions(store.getApiBaseUrl())
+            val result = SlipLedgerApi.deleteAllTransactions(store)
             if (result is DeleteAllResult.Deleted) {
                 store.clearAllLocalSyncState()
             }
@@ -482,6 +507,7 @@ class MainActivity : ComponentActivity() {
                 refreshUiState()
                 when (result) {
                     is DeleteAllResult.Deleted -> {
+                        lastWebSyncMs = store.getLastSyncTimestampMs()
                         webReloadToken++
                         showToast(
                             if (result.count > 0) {
@@ -505,7 +531,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleLogout() {
         lifecycleScope.launch(Dispatchers.IO) {
-            SlipLedgerApi.logout(store.getApiBaseUrl())
+            SlipLedgerApi.logout(store)
             withContext(Dispatchers.Main) {
                 CookieManager.getInstance().removeAllCookies {
                     CookieManager.getInstance().flush()
@@ -518,15 +544,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleWebSignedIn() {
+    private fun handleManualRefreshSync() {
         CookieManager.getInstance().flush()
-        refreshUiState()
-        if (store.getPendingUploads().isEmpty()) return
+        SlipLedgerApi.syncSessionFromWebView(store)
+        if (store.getWatchedFolders().isNotEmpty()) {
+            SlipWorkScheduler.enqueueQuickNewCheck(this)
+        }
         lifecycleScope.launch(Dispatchers.IO) {
-            val created = TransactionUploader.flushPending(store)
+            val created = TransactionUploader.flushPending(applicationContext, store)
             withContext(Dispatchers.Main) {
                 refreshUiState()
                 if (created > 0) {
+                    lastWebSyncMs = store.getLastSyncTimestampMs()
+                    webReloadToken++
+                    showToast("บันทึกยอดที่ค้างไว้แล้ว $created รายการ")
+                }
+            }
+        }
+    }
+
+    private fun handleWebSignedIn() {
+        CookieManager.getInstance().flush()
+        SlipLedgerApi.syncSessionFromWebView(store)
+        refreshUiState()
+        if (store.getPendingUploads().isEmpty()) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            val created = TransactionUploader.flushPending(applicationContext, store)
+            withContext(Dispatchers.Main) {
+                refreshUiState()
+                if (created > 0) {
+                    lastWebSyncMs = store.getLastSyncTimestampMs()
                     webReloadToken++
                     showToast("บันทึกรายการที่ค้างไว้แล้ว $created รายการ")
                 }
@@ -538,14 +585,44 @@ class MainActivity : ComponentActivity() {
         uiState = uiState.copy(
             darkTheme = store.isDarkTheme(),
             notificationPermissionGranted = isNotificationListenerEnabled(),
+            postNotificationGranted = isPostNotificationGranted(),
             notificationEnabled = store.isNotificationAutoSyncEnabled(),
             batteryOptimizedIgnored = isIgnoringBatteryOptimizations(),
             watchedFolders = store.getWatchedFolders(),
             syncLogs = store.getSyncLogs(),
             lastScanMs = store.getLastScanTimestampMs(),
-            signInRequired = !SlipLedgerApi.hasSession(store.getApiBaseUrl()),
+            signInRequired = !SlipLedgerApi.hasSession(store),
             pendingUploads = store.getPendingUploads().size
         )
+    }
+
+    private fun isPostNotificationGranted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun ensurePostNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isPostNotificationGranted()) {
+            postNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun requestPostNotificationPermissionOrOpenSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isPostNotificationGranted()) {
+            if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+                postNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+                runCatching { startActivity(intent) }.onFailure {
+                    postNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
     }
 
     private fun isNotificationListenerEnabled(): Boolean {
@@ -672,6 +749,7 @@ class MainActivity : ComponentActivity() {
                     val text = session.readTextFromUri(applicationContext, uri) ?: continue
                     val parsed = SlipTextParser.parseSlipText(text, System.currentTimeMillis()) ?: continue
                     val result = TransactionUploader.upload(
+                        applicationContext,
                         store,
                         parsed,
                         TransactionUploader.SOURCE_SLIP,

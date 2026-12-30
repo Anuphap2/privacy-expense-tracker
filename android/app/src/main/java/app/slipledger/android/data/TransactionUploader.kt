@@ -1,25 +1,32 @@
 package app.slipledger.android.data
 
-/** Uploads one parsed transaction and keeps the local dedup list, log and pending queue in step. */
+import android.content.Context
+import app.slipledger.android.service.SyncNotifier
+
+/** Uploads one parsed transaction and keeps the local dedup list, log, notifications and pending queue in step. */
 object TransactionUploader {
 
     private val uploadLock = Any()
 
     fun upload(
+        context: Context,
         store: SyncStore,
         payload: ParsedTransactionPayload,
         source: String,
-        queueIfUnsent: Boolean
+        queueIfUnsent: Boolean,
+        notifyUser: Boolean = true
     ): SyncUploadResult = synchronized(uploadLock) {
-        // Serialized check prevents notification + folder scan + share intents from racing each other
-        if (store.isRecentlySyncedTransfer(payload.type, payload.amount, payload.eventTimestampMs)) {
+        val dedupSource = if (source == SOURCE_NOTIFICATION) SOURCE_NOTIFICATION else SOURCE_SLIP
+        // Serialized source-aware check: prevents notification + slip double-recording
+        // while allowing rapid consecutive transfers from the same bank account.
+        if (store.isDuplicateTransfer(dedupSource, payload.type, payload.amount, payload.eventTimestampMs, payload.slipHash)) {
             return@synchronized SyncUploadResult.Duplicate
         }
 
-        val result = SlipLedgerApi.postTransaction(store.getApiBaseUrl(), payload)
+        val result = SlipLedgerApi.postTransaction(store, payload, dedupSource)
         when (result) {
             is SyncUploadResult.Created -> {
-                markSynced(store, payload)
+                markSynced(store, payload, dedupSource)
                 store.appendSyncLog(
                     SyncLogEntry(
                         id = result.id,
@@ -31,25 +38,28 @@ object TransactionUploader {
                         timestampMs = payload.eventTimestampMs
                     )
                 )
+                if (notifyUser) {
+                    SyncNotifier.notifyRecorded(context, payload, source)
+                }
             }
-            SyncUploadResult.Duplicate -> markSynced(store, payload)
-            SyncUploadResult.AuthRequired -> if (queueIfUnsent) store.addPendingUpload(payload)
-            is SyncUploadResult.Failure ->
+            SyncUploadResult.Duplicate -> markSynced(store, payload, dedupSource)
+            SyncUploadResult.AuthRequired -> {
+                if (queueIfUnsent) store.addPendingUpload(payload)
+                if (notifyUser) SyncNotifier.notifyAuthRequired(context, payload.amount)
+            }
+            is SyncUploadResult.Failure -> {
                 if (result.retryable && queueIfUnsent) store.addPendingUpload(payload)
+                if (notifyUser) SyncNotifier.notifyFailure(context, payload.amount, result.retryable, result.message)
+            }
         }
         result
     }
 
     /** Sends everything waiting in the queue. Returns how many new transactions were created. */
-    fun flushPending(store: SyncStore): Int = synchronized(uploadLock) {
+    fun flushPending(context: Context, store: SyncStore): Int = synchronized(uploadLock) {
         var created = 0
         for (payload in store.getPendingUploads()) {
-            // The same transfer may have arrived from the other source in the meantime
-            if (store.isRecentlySyncedTransfer(payload.type, payload.amount, payload.eventTimestampMs)) {
-                store.removePendingUpload(payload.slipHash)
-                continue
-            }
-            when (val result = upload(store, payload, SOURCE_PENDING, queueIfUnsent = false)) {
+            when (val result = upload(context, store, payload, SOURCE_PENDING, queueIfUnsent = false, notifyUser = true)) {
                 is SyncUploadResult.Created -> {
                     created++
                     store.removePendingUpload(payload.slipHash)
@@ -65,12 +75,13 @@ object TransactionUploader {
         created
     }
 
-    private fun markSynced(store: SyncStore, payload: ParsedTransactionPayload) {
+    private fun markSynced(store: SyncStore, payload: ParsedTransactionPayload, source: String) {
         store.recordSyncedTransfer(
             type = payload.type,
             amount = payload.amount,
             timestampMs = payload.eventTimestampMs,
-            hash = payload.slipHash
+            hash = payload.slipHash,
+            source = source
         )
     }
 

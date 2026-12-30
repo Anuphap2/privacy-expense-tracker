@@ -223,5 +223,15 @@ class SlipLedgerParsersTest {
         assertNotNull(shopeepay)
         assertEquals("expense", shopeepay!!.type)
         assertEquals(75.0, shopeepay.amount, 0.001)
+
+        // Rapid consecutive transfers of the exact same amount 10s apart MUST produce distinct hashes
+        val secondTransfer = BankNotificationParser.parseNotification(
+            packageName = "ktbcs.netbank",
+            title = "รับเงินสำเร็จ",
+            body = "ได้รับ +9.99 บาท เข้าพร้อมเพย์ จากบัญชี กสิกรไทย XXX-X-XX682-1",
+            postedAtMs = ts + 10_000L
+        )
+        assertNotNull(secondTransfer)
+        assertFalse(ktbPromptPay.slipHash == secondTransfer!!.slipHash)
     }
 }

@@ -1,6 +1,7 @@
 package app.slipledger.android.service
 
 import android.app.Notification
+import android.content.ComponentName
 import android.content.Intent
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -66,9 +67,10 @@ class BankNotificationListenerService : NotificationListenerService() {
         }
 
         serviceScope.launch {
-            val flushed = TransactionUploader.flushPending(store)
+            val flushed = TransactionUploader.flushPending(applicationContext, store)
             // Notifications are gone once dismissed, so anything unsent is queued for later
             val result = TransactionUploader.upload(
+                applicationContext,
                 store,
                 payload,
                 TransactionUploader.SOURCE_NOTIFICATION,
@@ -81,6 +83,14 @@ class BankNotificationListenerService : NotificationListenerService() {
                         .setPackage(applicationContext.packageName)
                 )
             }
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        // Ask Android OS to rebind automatically if Samsung One UI drops the service in background
+        runCatching {
+            requestRebind(ComponentName(this, BankNotificationListenerService::class.java))
         }
     }
 

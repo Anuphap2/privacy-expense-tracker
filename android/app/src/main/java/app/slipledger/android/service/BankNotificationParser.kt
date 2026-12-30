@@ -176,10 +176,11 @@ object BankNotificationParser {
         }
 
         val amountCents = (amount * 100.0).roundToLong()
-        val minuteBucket = postedAtMs / 60_000L
+        // 5-second bucket deduplicates OS notification re-posts while allowing rapid consecutive transfers
+        val fiveSecBucket = postedAtMs / 5_000L
         val compactBody = withoutBalance.replace(Regex("\\s+"), " ").trim().lowercase().take(80)
         val hash = SlipTextParser.sha256Hex(
-            "notif:$packageName:$txType:$amountCents:$minuteBucket:$compactBody"
+            "notif:$packageName:$txType:$amountCents:$fiveSecBucket:$compactBody"
         )
         val iso = DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(postedAtMs))
 

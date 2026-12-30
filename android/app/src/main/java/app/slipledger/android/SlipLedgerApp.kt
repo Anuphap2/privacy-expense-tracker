@@ -24,12 +24,12 @@ class SlipLedgerApp : Application() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java) ?: return
             val syncChannel = NotificationChannel(
-                CHANNEL_AUTO_SYNC,
-                "บันทึกอัตโนมัติ",
-                NotificationManager.IMPORTANCE_LOW
+                CHANNEL_AUTO_SYNC_V2,
+                "ผลการจดสลิปอัตโนมัติ",
+                NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "แจ้งเตือนเงียบเมื่อบันทึกยอดจากแจ้งเตือนธนาคารหรือสลิปสำเร็จ"
-                setShowBadge(false)
+                description = "แจ้งเตือนเมื่อ DogSearch จดยอดจากแจ้งเตือนธนาคารหรือสลิปสำเร็จ หรือยังส่งไม่สำเร็จ"
+                setShowBadge(true)
             }
             manager.createNotificationChannel(syncChannel)
         }
@@ -37,6 +37,7 @@ class SlipLedgerApp : Application() {
 
     companion object {
         const val CHANNEL_AUTO_SYNC = "slipledger_auto_sync"
+        const val CHANNEL_AUTO_SYNC_V2 = "slipledger_auto_sync_v2"
         const val ACTION_TRANSACTION_SYNCED = "app.slipledger.android.TRANSACTION_SYNCED"
     }
 }

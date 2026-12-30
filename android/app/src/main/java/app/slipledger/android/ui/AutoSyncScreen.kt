@@ -72,6 +72,7 @@ import java.util.Locale
 data class AutoSyncUiState(
     val darkTheme: Boolean,
     val notificationPermissionGranted: Boolean,
+    val postNotificationGranted: Boolean,
     val notificationEnabled: Boolean,
     val batteryOptimizedIgnored: Boolean,
     val watchedFolders: List<WatchedFolderItem>,
@@ -101,6 +102,7 @@ fun AutoSyncScreen(
     state: AutoSyncUiState,
     onToggleTheme: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onRequestPostNotification: () -> Unit,
     onToggleNotificationSync: (Boolean) -> Unit,
     onPickFolder: () -> Unit,
     onRemoveFolder: (String) -> Unit,
@@ -518,7 +520,68 @@ fun AutoSyncScreen(
             }
         }
 
-        // 4. Battery optimization helper
+        // 4. App result notification permission helper (Android 13+)
+        if (!state.postNotificationGranted) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.warningTint,
+                    border = BorderStroke(1.dp, colors.warningBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsActive,
+                                contentDescription = null,
+                                tint = colors.warningAmber,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "เปิดแจ้งเตือนผลจาก DogSearch",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.warningAmber
+                                )
+                                Text(
+                                    text = "ให้แอพเด้งบอกทันทีว่าจดยอดเท่าไหร่แล้ว",
+                                    fontSize = 12.sp,
+                                    color = colors.warningAmber
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onRequestPostNotification,
+                            border = BorderStroke(1.dp, colors.warningAmber),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(44.dp)
+                        ) {
+                            Text(
+                                text = "เปิด",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.warningAmber
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Battery optimization helper
         if (!state.batteryOptimizedIgnored) {
             item {
                 Surface(

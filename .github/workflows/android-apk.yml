@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-latest"
-          NOTES="## DogSearch Android (v1.3.0)\n\n- รวมหน้าตั้งค่าไว้ที่เดียวบนแถบล่าง (ไม่ซ้ำซ้อน)\n- เฝ้าโฟลเดอร์สลิปอัตโนมัติตลอด และอ่านเฉพาะรูปใหม่ที่เข้ามาเท่านั้น\n- ดักแจ้งเตือนเฉพาะธนาคารไทย, วอลเล็ต, บัตรเครดิต และ LINE OA ธนาคาร\n- กันสลิปซ้ำข้ามแจ้งเตือน/โฟลเดอร์ + ปุ่มลบข้อมูลทั้งหมดสำหรับทดสอบ\n\n**วิธีติดตั้ง:** ดาวน์โหลดไฟล์ \`DogSearch.apk\` ด้านล่างแล้วแตะติดตั้งบน Android"
+          NOTES="## DogSearch Android (v1.4.0)\n\n- แจ้งเตือนจาก DogSearch ทันทีเมื่อจดยอดสำเร็จ/ไม่สำเร็จ พร้อมยอดเงิน\n- รองรับโอนถี่ ๆ ยอดเดิมจากบัญชีเดิมได้ทุกครั้งโดยไม่ซ้ำกับสลิป\n- บันทึก session สำรองให้ทำงานเบื้องหลังตอนพับแอพได้เสถียร + รีโหลดอัตโนมัติ + ปุ่ม Refresh\n\n**วิธีติดตั้ง:** ดาวน์โหลดไฟล์ \`DogSearch.apk\` ด้านล่างแล้วแตะติดตั้งบน Android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" DogSearch.apk --clobber
             gh release edit "$TAG" --title "DogSearch Android (Latest)" --notes "$(printf "$NOTES")"

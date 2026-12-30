@@ -202,26 +202,56 @@ class SyncStore private constructor(context: Context) {
     }
 
     /**
-     * Prevents double-recording when BOTH a bank notification AND a saved slip image
-     * arrive for the same transfer within a +/- 5 minute window.
+     * Source-aware deduplication:
+     * - Same source (e.g. notification vs notification): only treats exact hash or <=5s re-post as duplicate,
+     *   so rapid consecutive transfers of the exact same amount from the same account are ALWAYS recorded.
+     * - Cross-source (notification <-> slip): deduplicates matching type + amount within +/-3 minutes.
      */
     @Synchronized
-    fun isRecentlySyncedTransfer(type: String, amount: Double, timestampMs: Long): Boolean {
+    fun isDuplicateTransfer(
+        source: String,
+        type: String,
+        amount: Double,
+        timestampMs: Long,
+        hash: String
+    ): Boolean {
         val items = loadRecentFingerprints()
         val cents = kotlin.math.round(amount * 100.0).toLong()
+        val normalizedSource = normalizeSource(source)
         return items.any { fp ->
-            fp.type == type &&
-                fp.amountCents == cents &&
-                abs(fp.timestampMs - timestampMs) <= CROSS_SOURCE_DEDUP_WINDOW_MS
+            if (fp.hash.isNotEmpty() && fp.hash == hash) return@any true
+            if (fp.type != type || fp.amountCents != cents) return@any false
+            val delta = abs(fp.timestampMs - timestampMs)
+            val fpSource = normalizeSource(fp.source)
+            if (fpSource == normalizedSource) {
+                delta <= SAME_SOURCE_DEDUP_WINDOW_MS
+            } else {
+                delta <= CROSS_SOURCE_DEDUP_WINDOW_MS
+            }
         }
     }
 
     @Synchronized
-    fun recordSyncedTransfer(type: String, amount: Double, timestampMs: Long, hash: String) {
+    fun recordSyncedTransfer(
+        type: String,
+        amount: Double,
+        timestampMs: Long,
+        hash: String,
+        source: String = "slip"
+    ) {
         val cents = kotlin.math.round(amount * 100.0).toLong()
+        val normalizedSource = normalizeSource(source)
         val current = loadRecentFingerprints().toMutableList()
         if (current.none { it.hash == hash }) {
-            current.add(TxFingerprint(type = type, amountCents = cents, timestampMs = timestampMs, hash = hash))
+            current.add(
+                TxFingerprint(
+                    type = type,
+                    amountCents = cents,
+                    timestampMs = timestampMs,
+                    hash = hash,
+                    source = normalizedSource
+                )
+            )
         }
         val trimmed = if (current.size > MAX_FINGERPRINTS) {
             current.takeLast(MAX_FINGERPRINTS)
@@ -236,17 +266,22 @@ class SyncStore private constructor(context: Context) {
                     put("cents", fp.amountCents)
                     put("ts", fp.timestampMs)
                     put("hash", fp.hash)
+                    put("source", fp.source)
                 }
             )
         }
         prefs.edit().putString(KEY_RECENT_FINGERPRINTS, arr.toString()).apply()
     }
 
+    private fun normalizeSource(source: String): String =
+        if (source == "notification") "notification" else "slip"
+
     private data class TxFingerprint(
         val type: String,
         val amountCents: Long,
         val timestampMs: Long,
-        val hash: String
+        val hash: String,
+        val source: String
     )
 
     private fun loadRecentFingerprints(): List<TxFingerprint> {
@@ -261,7 +296,8 @@ class SyncStore private constructor(context: Context) {
                             type = obj.optString("type", "expense"),
                             amountCents = obj.optLong("cents", 0L),
                             timestampMs = obj.optLong("ts", 0L),
-                            hash = obj.optString("hash", "")
+                            hash = obj.optString("hash", ""),
+                            source = obj.optString("source", "slip")
                         )
                     )
                 }
@@ -352,11 +388,30 @@ class SyncStore private constructor(context: Context) {
     }
 
     @Synchronized
+    fun getLastSyncTimestampMs(): Long = prefs.getLong(KEY_LAST_SYNC_MS, 0L)
+
+    @Synchronized
     fun getLastScanTimestampMs(): Long = prefs.getLong(KEY_LAST_SCAN_MS, 0L)
 
     @Synchronized
     fun setLastScanTimestampMs(ts: Long) {
         prefs.edit().putLong(KEY_LAST_SCAN_MS, ts).apply()
+    }
+
+    /** Fallback session cookie so background NotificationListener & WorkManager work even when WebView is killed. */
+    @Synchronized
+    fun getSavedSessionCookie(): String? = prefs.getString(KEY_SAVED_SESSION, null)?.takeIf { it.isNotBlank() }
+
+    @Synchronized
+    fun saveSessionCookie(cookie: String) {
+        if (cookie.isNotBlank()) {
+            prefs.edit().putString(KEY_SAVED_SESSION, cookie).apply()
+        }
+    }
+
+    @Synchronized
+    fun clearSessionCookie() {
+        prefs.edit().remove(KEY_SAVED_SESSION).apply()
     }
 
     companion object {
@@ -375,12 +430,14 @@ class SyncStore private constructor(context: Context) {
         private const val KEY_LAST_SYNC_MS = "last_sync_ms"
         private const val KEY_LAST_SCAN_MS = "last_scan_ms"
         private const val KEY_WATCH_BASELINE_MS = "watch_baseline_ms"
+        private const val KEY_SAVED_SESSION = "saved_session_cookie"
 
         private const val MAX_SEEN_FILES = 5_000
         private const val MAX_FINGERPRINTS = 120
         private const val MAX_SYNC_LOGS = 20
         private const val MAX_PENDING_UPLOADS = 200
-        private const val CROSS_SOURCE_DEDUP_WINDOW_MS = 10 * 60 * 1000L
+        private const val SAME_SOURCE_DEDUP_WINDOW_MS = 5 * 1000L
+        private const val CROSS_SOURCE_DEDUP_WINDOW_MS = 3 * 60 * 1000L
 
         private val MONTH_REGEX = Regex("^\\d{4}-\\d{2}$")
         private val BANGKOK_ZONE = ZoneId.of("Asia/Bangkok")
