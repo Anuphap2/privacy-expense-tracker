@@ -16,7 +16,7 @@ import {
 import { consumeSharedSlipsFromCache } from "./lib/shareTarget";
 import { isSupportedSlipImage, normalizeImageFile } from "./lib/folderWatcher";
 import { buildAutoTransactionNote, inferCategoryFromSlip } from "./lib/slipParser";
-import { createSlipOcrSession, prewarmSlipOcr } from "./lib/slipReader";
+import { openParallelOcrPool, prewarmSlipOcr } from "./lib/slipReader";
 import { applyTheme, loadInitialTheme, type ThemeMode } from "./lib/theme";
 import type {
   CreateTransactionInput,
@@ -180,93 +180,130 @@ export function App() {
       ocrCancelRef.current = false;
       setOcrProcessing(true);
       setOcrPercent(4);
-      setOcrStage("กำลังอ่านสลิป...");
+      setOcrStage("กำลังเตรียมตัวอ่านสลิป...");
       setDuplicateWarning(null);
 
-      const session = createSlipOcrSession();
       let queuedCount = 0;
       let savedCount = 0;
       let savedAmountSum = 0;
       let duplicateCount = 0;
+      let completedCount = 0;
       let latestSavedMonth: string | null = null;
       let latestSavedMs = -Infinity;
       let lastSavedLabel: string | null = null;
       let wasCancelled = false;
 
-      try {
-        for (let i = 0; i < images.length; i += 1) {
-          if (ocrCancelRef.current) {
-            wasCancelled = true;
-            break;
-          }
-          const file = images[i];
-          setBatchStatusText(images.length > 1 ? `ใบที่ ${i + 1}/${images.length}` : null);
-          const previewUrl = URL.createObjectURL(file);
+      const pool = await openParallelOcrPool(images.length);
+      let nextIndex = 0;
 
-          try {
-            const parsed = await session.readSlip(file, ({ percent, stage }) => {
-              setOcrPercent(percent);
-              setOcrStage(stage);
-            });
+      const processSingleImage = async (index: number, slot: number) => {
+        const file = images[index];
+        const previewUrl = URL.createObjectURL(file);
 
-            if (autoSave && parsed.amount !== null && parsed.amount > 0) {
+        try {
+          const parsed = await pool.readSlip(
+            file,
+            slot,
+            images.length === 1
+              ? ({ percent, stage }) => {
+                  setOcrPercent(percent);
+                  setOcrStage(stage);
+                }
+              : undefined
+          );
+
+          if (autoSave && parsed.amount !== null && parsed.amount > 0) {
+            if (images.length === 1) {
               setOcrStage("กำลังบันทึก...");
-              const category = inferCategoryFromSlip(
-                parsed.rawText,
-                parsed.recipientName ?? parsed.suggestedNote
-              );
-              const autoNote = buildAutoTransactionNote(
-                parsed.recipientName,
-                parsed.suggestedNote,
-                parsed.bankName
-              );
+            }
+            const category = inferCategoryFromSlip(
+              parsed.rawText,
+              parsed.recipientName ?? parsed.suggestedNote
+            );
+            const autoNote = buildAutoTransactionNote(
+              parsed.recipientName,
+              parsed.suggestedNote,
+              parsed.bankName
+            );
 
-              try {
-                const created = await createTransaction({
-                  amount: parsed.amount,
-                  type: "expense",
-                  category,
-                  note: autoNote,
-                  slip_hash: parsed.slipHash,
-                  transaction_date: parsed.transactionDate,
-                });
+            try {
+              const created = await createTransaction({
+                amount: parsed.amount,
+                type: "expense",
+                category,
+                note: autoNote,
+                slip_hash: parsed.slipHash,
+                transaction_date: parsed.transactionDate,
+              });
+              URL.revokeObjectURL(previewUrl);
+              savedCount += 1;
+              savedAmountSum += created.amount;
+              lastSavedLabel = created.note || created.category;
+
+              const createdMs = new Date(created.transaction_date).getTime();
+              if (createdMs >= latestSavedMs) {
+                latestSavedMs = createdMs;
+                const txBangkok = new Date(createdMs + 7 * 60 * 60 * 1000);
+                latestSavedMonth = `${txBangkok.getUTCFullYear()}-${String(
+                  txBangkok.getUTCMonth() + 1
+                ).padStart(2, "0")}`;
+              }
+              return;
+            } catch (saveErr) {
+              if (saveErr instanceof ApiError && saveErr.status === 409) {
                 URL.revokeObjectURL(previewUrl);
-                savedCount += 1;
-                savedAmountSum += created.amount;
-                lastSavedLabel = created.note || created.category;
-
-                const createdMs = new Date(created.transaction_date).getTime();
-                if (createdMs >= latestSavedMs) {
-                  latestSavedMs = createdMs;
-                  const txBangkok = new Date(createdMs + 7 * 60 * 60 * 1000);
-                  latestSavedMonth = `${txBangkok.getUTCFullYear()}-${String(
-                    txBangkok.getUTCMonth() + 1
-                  ).padStart(2, "0")}`;
-                }
-                continue;
-              } catch (saveErr) {
-                if (saveErr instanceof ApiError && saveErr.status === 409) {
-                  URL.revokeObjectURL(previewUrl);
-                  duplicateCount += 1;
-                  continue;
-                }
+                duplicateCount += 1;
+                return;
               }
             }
+          }
 
-            const item: QueuedSlipItem = {
-              queueId: crypto.randomUUID(),
-              fileName: file.name || `slip-${i + 1}.png`,
-              previewUrl,
-              parsed,
-            };
+          const item: QueuedSlipItem = {
+            queueId: crypto.randomUUID(),
+            fileName: file.name || `slip-${index + 1}.png`,
+            previewUrl,
+            parsed,
+          };
 
-            setSlipQueue((prev) => [...prev, item]);
-            queuedCount += 1;
-          } catch {
-            URL.revokeObjectURL(previewUrl);
-            pushToast("error", `อ่านรูป ${file.name || "นี้"} ไม่ได้`);
+          setSlipQueue((prev) => [...prev, item]);
+          queuedCount += 1;
+        } catch {
+          URL.revokeObjectURL(previewUrl);
+          pushToast("error", `อ่านรูป ${file.name || "นี้"} ไม่ได้`);
+        } finally {
+          completedCount += 1;
+          if (images.length > 1) {
+            setBatchStatusText(`อ่านแล้ว ${completedCount}/${images.length} ใบ`);
+            setOcrPercent(Math.round((completedCount / images.length) * 100));
+            setOcrStage(
+              pool.concurrency > 1 ? `อ่านพร้อมกัน ${pool.concurrency} ใบ` : "กำลังอ่านสลิป..."
+            );
           }
         }
+      };
+
+      try {
+        if (images.length > 1) {
+          setBatchStatusText(`อ่านแล้ว 0/${images.length} ใบ`);
+          setOcrStage(
+            pool.concurrency > 1 ? `อ่านพร้อมกัน ${pool.concurrency} ใบ` : "กำลังอ่านสลิป..."
+          );
+        }
+
+        const runWorkerSlot = async (slot: number) => {
+          while (true) {
+            if (ocrCancelRef.current) {
+              wasCancelled = true;
+              break;
+            }
+            const idx = nextIndex;
+            if (idx >= images.length) break;
+            nextIndex += 1;
+            await processSingleImage(idx, slot);
+          }
+        };
+
+        await Promise.all(Array.from({ length: pool.concurrency }, (_, slot) => runWorkerSlot(slot)));
 
         if (savedCount > 0) {
           if (latestSavedMonth && latestSavedMonth !== month) {
@@ -308,7 +345,7 @@ export function App() {
           );
         }
       } finally {
-        await session.terminate();
+        await pool.releaseBurstWorkers();
         setOcrProcessing(false);
         setOcrPercent(0);
         setOcrStage("");

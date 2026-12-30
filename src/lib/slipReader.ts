@@ -10,8 +10,8 @@ export interface SlipOcrProgress {
 
 const FAST_LANG_PATH = "https://tessdata.projectnaptha.com/4.0.0_fast";
 const OCR_LANG = "tha+eng";
-const MAX_IMAGE_WIDTH = 640;
-const MAX_IMAGE_HEIGHT = 1400;
+const MAX_IMAGE_WIDTH = 540;
+const MAX_IMAGE_HEIGHT = 1200;
 const IDLE_TERMINATE_MS = 3 * 60 * 1000;
 
 function mapLoggerToProgress(msg: LoggerMessage): SlipOcrProgress {
@@ -224,6 +224,26 @@ function ensurePagehideCleanup() {
   });
 }
 
+async function createConfiguredWorker(withLogger: boolean): Promise<Worker> {
+  const worker = await createWorker(OCR_LANG, OEM.LSTM_ONLY, {
+    langPath: FAST_LANG_PATH,
+    ...(withLogger
+      ? {
+          logger: (msg: LoggerMessage) => {
+            if (activeProgressCallback) {
+              activeProgressCallback(mapLoggerToProgress(msg));
+            }
+          },
+        }
+      : {}),
+  });
+  await worker.setParameters({
+    tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
+    user_defined_dpi: "150",
+  });
+  return worker;
+}
+
 async function getWarmWorker(): Promise<Worker> {
   ensurePagehideCleanup();
 
@@ -241,18 +261,7 @@ async function getWarmWorker(): Promise<Worker> {
   }
 
   warmWorkerPromise = (async () => {
-    const worker = await createWorker(OCR_LANG, OEM.LSTM_ONLY, {
-      langPath: FAST_LANG_PATH,
-      logger: (msg) => {
-        if (activeProgressCallback) {
-          activeProgressCallback(mapLoggerToProgress(msg));
-        }
-      },
-    });
-    await worker.setParameters({
-      tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
-      user_defined_dpi: "150",
-    });
+    const worker = await createConfiguredWorker(true);
     warmWorker = worker;
     warmWorkerPromise = null;
     return worker;
@@ -264,6 +273,86 @@ async function getWarmWorker(): Promise<Worker> {
     warmWorkerPromise = null;
     throw err;
   }
+}
+
+export function getRecommendedOcrConcurrency(batchSize: number): number {
+  if (batchSize <= 1) return 1;
+  const cores =
+    typeof navigator !== "undefined" && typeof navigator.hardwareConcurrency === "number"
+      ? navigator.hardwareConcurrency
+      : 4;
+  const isCompactMobile = typeof window !== "undefined" && window.innerWidth < 768;
+  const maxAllowed = isCompactMobile ? 2 : 3;
+  return Math.min(batchSize, maxAllowed, Math.max(2, Math.floor(cores / 2)));
+}
+
+export interface ParallelOcrPool {
+  concurrency: number;
+  readSlip: (
+    file: Blob,
+    workerSlot: number,
+    onProgress?: (progress: SlipOcrProgress) => void
+  ) => Promise<ParsedSlipData>;
+  releaseBurstWorkers: () => Promise<void>;
+}
+
+/**
+ * Reuses the warm primary worker as slot 0 and spawns burst workers ONLY for multi-slip batches.
+ * Extra burst workers are terminated immediately in releaseBurstWorkers() to keep mobile RAM lean.
+ */
+export async function openParallelOcrPool(batchSize: number): Promise<ParallelOcrPool> {
+  const concurrency = getRecommendedOcrConcurrency(batchSize);
+  const primary = await getWarmWorker();
+  const burstWorkers: Worker[] = [];
+
+  if (concurrency > 1) {
+    const extraCount = concurrency - 1;
+    const spawned = await Promise.all(
+      Array.from({ length: extraCount }, () => createConfiguredWorker(false).catch(() => null))
+    );
+    for (const w of spawned) {
+      if (w) burstWorkers.push(w);
+    }
+  }
+
+  const workers: Worker[] = [primary, ...burstWorkers];
+
+  return {
+    concurrency: workers.length,
+    async readSlip(file, workerSlot, onProgress) {
+      const startedAt = performance.now();
+      const worker = workers[workerSlot % workers.length];
+      if (workerSlot === 0) activeProgressCallback = onProgress;
+      try {
+        onProgress?.({ percent: 10, stage: "กำลังปรับภาพในเครื่อง..." });
+        const processedBlob = await preprocessSlipImage(file);
+        onProgress?.({ percent: 55, stage: "กำลังอ่านยอดเงินจากสลิป..." });
+        const result = await worker.recognize(
+          processedBlob,
+          {},
+          { text: true, blocks: false, hocr: false, tsv: false }
+        );
+        const rawText = result.data.text ?? "";
+        const fallbackDate = resolveFallbackDateFromFile(file);
+        const parsed = await parseSlipText(rawText, fallbackDate);
+        const durationMs = Math.round(performance.now() - startedAt);
+        onProgress?.({ percent: 100, stage: `อ่านเสร็จใน ${(durationMs / 1000).toFixed(1)} วินาที` });
+
+        return {
+          ...parsed,
+          dateDetected: parsed.dateDetected || (file instanceof File && Boolean(file.lastModified)),
+          rawText,
+          durationMs,
+        };
+      } finally {
+        if (workerSlot === 0) activeProgressCallback = undefined;
+      }
+    },
+    async releaseBurstWorkers() {
+      await Promise.all(burstWorkers.map((w) => w.terminate().catch(() => {})));
+      scheduleIdleCleanup();
+    },
+  };
 }
 
 export function prewarmSlipOcr(): void {

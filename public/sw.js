@@ -1,6 +1,12 @@
-const SHELL_CACHE = "dogsearch-shell-v12";
+const SHELL_CACHE = "dogsearch-shell-v13";
+const OCR_CACHE = "dogsearch-ocr-v1";
 const SHARE_CACHE = "slip-share-target-v1";
 const SHARE_INDEX_URL = "/__shared_slips_index__.json";
+
+const OCR_CACHEABLE_HOSTS = new Set([
+  "tessdata.projectnaptha.com",
+  "cdn.jsdelivr.net",
+]);
 
 const APP_SHELL_URLS = [
   "/",
@@ -27,7 +33,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== SHELL_CACHE && key !== SHARE_CACHE)
+            .filter((key) => key !== SHELL_CACHE && key !== SHARE_CACHE && key !== OCR_CACHE)
             .map((key) => caches.delete(key))
         )
       )
@@ -99,6 +105,27 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (event.request.method !== "GET") {
+    return;
+  }
+
+  // Cache-First for Tesseract WASM & fast Thai/Eng traineddata so mobile PWA never re-downloads OCR models
+  if (
+    OCR_CACHEABLE_HOSTS.has(url.hostname) &&
+    (url.pathname.includes("tesseract") || url.pathname.endsWith(".traineddata.gz"))
+  ) {
+    event.respondWith(
+      caches.open(OCR_CACHE).then((cache) =>
+        cache.match(event.request).then((cached) => {
+          if (cached) return cached;
+          return fetch(event.request).then((response) => {
+            if (response.ok) {
+              cache.put(event.request, response.clone());
+            }
+            return response;
+          });
+        })
+      )
+    );
     return;
   }
 
