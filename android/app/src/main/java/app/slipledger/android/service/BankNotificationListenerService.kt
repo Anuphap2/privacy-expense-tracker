@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.Intent
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import app.slipledger.android.SlipLedgerApp
 import app.slipledger.android.data.SyncStore
 import app.slipledger.android.data.SyncUploadResult
@@ -40,9 +41,17 @@ class BankNotificationListenerService : NotificationListenerService() {
 
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-        val body = if (!bigText.isNullOrBlank()) bigText else text
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            ?.lastOrNull()
+        val body = listOfNotNull(
+            bigText?.trim()?.takeIf { it.isNotEmpty() },
+            text?.trim()?.takeIf { it.isNotEmpty() },
+            textLines
+        ).distinct().joinToString("\n").ifBlank { null }
         val postedAtMs = if (sbn.postTime > 0L) sbn.postTime else System.currentTimeMillis()
 
         val payload = BankNotificationParser.parseNotification(
@@ -50,13 +59,13 @@ class BankNotificationListenerService : NotificationListenerService() {
             title = title,
             body = body,
             postedAtMs = postedAtMs
-        ) ?: return
+        )
+        if (payload == null) {
+            Log.d(TAG, "Ignored non-transaction notification from $pkg")
+            return
+        }
 
         serviceScope.launch {
-            if (store.isRecentlySyncedTransfer(payload.type, payload.amount, payload.eventTimestampMs)) {
-                return@launch
-            }
-
             val flushed = TransactionUploader.flushPending(store)
             // Notifications are gone once dismissed, so anything unsent is queued for later
             val result = TransactionUploader.upload(
@@ -65,6 +74,7 @@ class BankNotificationListenerService : NotificationListenerService() {
                 TransactionUploader.SOURCE_NOTIFICATION,
                 queueIfUnsent = true
             )
+            Log.i(TAG, "Processed notification from $pkg -> ${result::class.simpleName}")
             if (flushed > 0 || result is SyncUploadResult.Created) {
                 applicationContext.sendBroadcast(
                     Intent(SlipLedgerApp.ACTION_TRANSACTION_SYNCED)
@@ -77,5 +87,9 @@ class BankNotificationListenerService : NotificationListenerService() {
     override fun onDestroy() {
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "BankNotifListener"
     }
 }

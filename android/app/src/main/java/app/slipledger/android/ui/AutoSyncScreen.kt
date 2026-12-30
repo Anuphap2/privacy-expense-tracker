@@ -2,7 +2,6 @@ package app.slipledger.android.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,15 +19,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Receipt
@@ -63,9 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.slipledger.android.data.SyncLogEntry
-import app.slipledger.android.data.SyncStore
 import app.slipledger.android.data.WatchedFolderItem
-import app.slipledger.android.ocr.FilenameTimestampParser
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -76,9 +73,7 @@ data class AutoSyncUiState(
     val darkTheme: Boolean,
     val notificationPermissionGranted: Boolean,
     val notificationEnabled: Boolean,
-    val folderWatchEnabled: Boolean,
     val batteryOptimizedIgnored: Boolean,
-    val sinceMonth: String,
     val watchedFolders: List<WatchedFolderItem>,
     val syncLogs: List<SyncLogEntry>,
     val isScanning: Boolean,
@@ -92,31 +87,6 @@ data class AutoSyncUiState(
 private val BANGKOK_ZONE = ZoneId.of("Asia/Bangkok")
 private val THAI_LOCALE = Locale("th", "TH")
 private val THAI_TIME_FMT = DateTimeFormatter.ofPattern("d MMM HH:mm", THAI_LOCALE).withZone(BANGKOK_ZONE)
-private val THAI_MONTH_NAMES = listOf(
-    "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
-    "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
-)
-private val THAI_SHORT_MONTHS = listOf(
-    "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
-    "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."
-)
-
-private fun formatThaiMonthFull(monthValue: String): String {
-    val parts = monthValue.split("-")
-    val y = parts.getOrNull(0)?.toIntOrNull() ?: return monthValue
-    val m = parts.getOrNull(1)?.toIntOrNull() ?: return monthValue
-    if (m !in 1..12) return monthValue
-    return "${THAI_MONTH_NAMES[m - 1]} ${y + 543}"
-}
-
-private fun formatThaiMonthShort(monthValue: String): String {
-    val parts = monthValue.split("-")
-    val y = parts.getOrNull(0)?.toIntOrNull() ?: return monthValue
-    val m = parts.getOrNull(1)?.toIntOrNull() ?: return monthValue
-    if (m !in 1..12) return monthValue
-    val beShort = (y + 543) % 100
-    return "${THAI_SHORT_MONTHS[m - 1]} $beShort"
-}
 
 private fun formatAmount(amount: Double): String {
     val nf = NumberFormat.getNumberInstance(Locale.US).apply {
@@ -134,24 +104,18 @@ fun AutoSyncScreen(
     onToggleNotificationSync: (Boolean) -> Unit,
     onPickFolder: () -> Unit,
     onRemoveFolder: (String) -> Unit,
-    onToggleFolderWatch: (Boolean) -> Unit,
-    onChangeSinceMonth: (String) -> Unit,
-    onScanNow: () -> Unit,
-    onRescanAll: () -> Unit,
+    onCheckNewSlips: () -> Unit,
     onDeleteAllData: () -> Unit,
+    onLogout: () -> Unit,
     onSignIn: () -> Unit,
     onRequestIgnoreBattery: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalDogColors.current
-    val currentMonth = SyncStore.currentBangkokMonth()
-    val prevMonth = FilenameTimestampParser.shiftMonth(currentMonth, -1)
-    val threeMonthsAgo = FilenameTimestampParser.shiftMonth(currentMonth, -2)
     val isAnyBackgroundActive = !state.signInRequired && (
         (state.notificationPermissionGranted && state.notificationEnabled) ||
-            (state.folderWatchEnabled && state.watchedFolders.isNotEmpty())
+            state.watchedFolders.isNotEmpty()
         )
-    var confirmRescan by remember { mutableStateOf(false) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -161,7 +125,7 @@ fun AutoSyncScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Brand header + status + Light/Dark theme toggle
+        // 1. Unified Settings Header + Light/Dark theme toggle
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -185,7 +149,7 @@ fun AutoSyncScreen(
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "DogSearch",
+                                    text = "ตั้งค่า DogSearch",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.inkPrimary
@@ -202,11 +166,11 @@ fun AutoSyncScreen(
                             }
                             Text(
                                 text = if (isAnyBackgroundActive) {
-                                    "พร้อมจดให้อัตโนมัติ อ่านสลิปในเครื่อง"
+                                    "เฝ้าดูสลิปใหม่และแจ้งเตือนธนาคารอัตโนมัติอยู่"
                                 } else if (state.signInRequired) {
                                     "หยุดพักอยู่ รอเข้าสู่ระบบ"
                                 } else {
-                                    "เปิดสิทธิ์ด้านล่างเพื่อให้จดให้อัตโนมัติ"
+                                    "เลือกโฟลเดอร์หรือเปิดแจ้งเตือนด้านล่าง"
                                 },
                                 fontSize = 12.sp,
                                 color = colors.inkSecondary
@@ -232,7 +196,7 @@ fun AutoSyncScreen(
             }
         }
 
-        // Background uploads use the web session, so nothing is saved until the user signs in
+        // Sign-in prompt if session missing
         if (state.signInRequired) {
             item {
                 Surface(
@@ -277,7 +241,178 @@ fun AutoSyncScreen(
             }
         }
 
-        // 2. Real-time Bank Notification Listener Card (Lowest battery usage)
+        // 2. Always-on Slip Folder Watcher (New images only)
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOpen,
+                            contentDescription = null,
+                            tint = colors.forestText,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "โฟลเดอร์สลิป (สแกนอัตโนมัติตลอด)",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.inkPrimary
+                            )
+                            Text(
+                                text = "อ่านเฉพาะรูปใหม่ที่เข้ามาในโฟลเดอร์เท่านั้น (ไม่อ่านรูปเก่า)",
+                                fontSize = 12.sp,
+                                color = colors.inkSecondary
+                            )
+                        }
+                    }
+
+                    if (state.watchedFolders.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colors.forestTint
+                        ) {
+                            Text(
+                                text = "กำลังเฝ้าดูรูปใหม่อัตโนมัติอยู่ (${state.watchedFolders.size} โฟลเดอร์)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.forestDark,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onPickFolder,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.forest,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CreateNewFolder,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "เพิ่มโฟลเดอร์",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
+                        }
+
+                        if (state.watchedFolders.isNotEmpty()) {
+                            OutlinedButton(
+                                enabled = !state.isScanning,
+                                onClick = onCheckNewSlips,
+                                border = BorderStroke(1.dp, colors.border),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = colors.inkPrimary
+                                ),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (state.isScanning) "กำลังอ่าน..." else "เช็กรูปใหม่",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.isScanning) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            color = colors.forestText,
+                            trackColor = colors.borderSubtle,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                        if (!state.scanProgressText.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = state.scanProgressText,
+                                fontSize = 12.sp,
+                                color = colors.forestText
+                            )
+                        }
+                    }
+
+                    if (state.watchedFolders.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = colors.borderSubtle)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.watchedFolders.forEach { folder ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.canvas)
+                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = folder.displayName,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { onRemoveFolder(folder.uriString) },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = "เอาโฟลเดอร์ออก",
+                                            tint = colors.expenseRed,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Bank & Finance Notification Listener Card
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -304,7 +439,7 @@ fun AutoSyncScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "ดักแจ้งเตือนธนาคาร",
+                                    text = "ดักแจ้งเตือนธนาคาร & การเงิน",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.inkPrimary
@@ -335,7 +470,7 @@ fun AutoSyncScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "รองรับ Krungthai NEXT, K PLUS, MAKE, SCB, BBL, KMA, ttb, MyMo, TrueMoney",
+                        text = "ดักเฉพาะแอพธนาคารไทย, เป๋าตัง, TrueMoney, ShopeePay, บัตรเครดิต และ LINE OA ธนาคาร (ไม่แตะแชทส่วนตัว/OTP/โปรโมชัน)",
                         fontSize = 12.sp,
                         color = colors.inkSecondary,
                         lineHeight = 17.sp
@@ -377,300 +512,6 @@ fun AutoSyncScreen(
                                 color = if (state.notificationEnabled) colors.forestDark else colors.inkSecondary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Background Slip Folder Watcher Card
-        item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = colors.surface,
-                border = BorderStroke(1.dp, colors.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "เฝ้าโฟลเดอร์สลิปเบื้องหลัง",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.inkPrimary
-                            )
-                            Text(
-                                text = "อ่าน OCR ในเครื่องเมื่อมีสลิปใหม่ลงโฟลเดอร์",
-                                fontSize = 12.sp,
-                                color = colors.inkSecondary
-                            )
-                        }
-                        Switch(
-                            checked = state.folderWatchEnabled,
-                            onCheckedChange = onToggleFolderWatch,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = colors.forest,
-                                uncheckedThumbColor = Color.White,
-                                uncheckedTrackColor = colors.borderStrong,
-                                uncheckedBorderColor = Color.Transparent
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = "เริ่มอ่านสลิปตั้งแต่",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.inkSecondary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.border),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        onChangeSinceMonth(
-                                            FilenameTimestampParser.shiftMonth(state.sinceMonth, -1)
-                                        )
-                                    },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ChevronLeft,
-                                        contentDescription = "เดือนก่อนหน้า",
-                                        tint = colors.inkSecondary
-                                    )
-                                }
-
-                                Text(
-                                    text = "ตั้งแต่ ${formatThaiMonthFull(state.sinceMonth)}",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.inkPrimary
-                                )
-
-                                IconButton(
-                                    enabled = state.sinceMonth < currentMonth,
-                                    onClick = {
-                                        if (state.sinceMonth < currentMonth) {
-                                            onChangeSinceMonth(
-                                                FilenameTimestampParser.shiftMonth(state.sinceMonth, 1)
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ChevronRight,
-                                        contentDescription = "เดือนถัดไป",
-                                        tint = if (state.sinceMonth < currentMonth) {
-                                            colors.inkSecondary
-                                        } else {
-                                            colors.border
-                                        }
-                                    )
-                                }
-                            }
-
-                            HorizontalDivider(color = colors.borderSubtle)
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                listOf(
-                                    "เดือนนี้" to currentMonth,
-                                    "เดือนที่แล้ว" to prevMonth,
-                                    "3 เดือนนี้" to threeMonthsAgo
-                                ).forEach { (label, value) ->
-                                    val selected = state.sinceMonth == value
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(44.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (selected) colors.forestTint else Color.Transparent
-                                            )
-                                            .clickable { onChangeSinceMonth(value) }
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (selected) colors.forestDark else colors.inkSecondary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "ข้ามรูปเก่าก่อน ${formatThaiMonthShort(state.sinceMonth)} อัตโนมัติ ไม่เปลืองแบต",
-                        fontSize = 12.sp,
-                        color = colors.inkSecondary
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onPickFolder,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.forest,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CreateNewFolder,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "เพิ่มโฟลเดอร์",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                maxLines = 1
-                            )
-                        }
-
-                        if (state.watchedFolders.isNotEmpty()) {
-                            OutlinedButton(
-                                enabled = !state.isScanning,
-                                onClick = onScanNow,
-                                border = BorderStroke(1.dp, colors.border),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = colors.inkPrimary
-                                ),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (state.isScanning) "กำลังอ่าน..." else "สแกนตอนนี้",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
-                    }
-
-                    if (state.watchedFolders.isNotEmpty() && !state.isScanning) {
-                        TextButton(
-                            onClick = { confirmRescan = true },
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text(
-                                text = "อ่านสลิปที่เคยอ่านแล้วใหม่",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.forestText
-                            )
-                        }
-                    }
-
-                    if (state.isScanning) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            color = colors.forestText,
-                            trackColor = colors.borderSubtle,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                        )
-                        if (!state.scanProgressText.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = state.scanProgressText,
-                                fontSize = 12.sp,
-                                color = colors.forestText
-                            )
-                        }
-                    }
-
-                    if (state.watchedFolders.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = colors.borderSubtle)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "โฟลเดอร์ที่เฝ้าดูอยู่ (${state.watchedFolders.size})",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.inkSecondary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            state.watchedFolders.forEach { folder ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(colors.canvas)
-                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = folder.displayName,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colors.inkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = { onRemoveFolder(folder.uriString) },
-                                        modifier = Modifier.size(44.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
-                                            contentDescription = "เอาโฟลเดอร์ออก",
-                                            tint = colors.expenseRed,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -738,7 +579,7 @@ fun AutoSyncScreen(
             }
         }
 
-        // 5. Recent background auto-sync log (sharp-bordered ledger)
+        // 5. Recent background auto-sync log
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -845,7 +686,7 @@ fun AutoSyncScreen(
             }
         }
 
-        // 6. Delete all data (for testing)
+        // 6. Data Management & Account
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -861,13 +702,13 @@ fun AutoSyncScreen(
                 ) {
                     Column {
                         Text(
-                            text = "ล้างข้อมูลสำหรับทดสอบ",
+                            text = "ข้อมูลและบัญชี",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.inkPrimary
                         )
                         Text(
-                            text = "ลบรายการรับ-จ่ายทั้งหมดบนเซิร์ฟเวอร์ และล้างแคชสลิปในเครื่องนี้",
+                            text = "ลบรายการทั้งหมดเพื่อเริ่มทดสอบใหม่ (ไม่ดึงสลิปเก่ากลับมา)",
                             fontSize = 12.sp,
                             color = colors.inkSecondary
                         )
@@ -889,11 +730,36 @@ fun AutoSyncScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (state.isDeletingAll) "กำลังลบข้อมูลทั้งหมด..." else "ลบข้อมูลทั้งหมด",
+                            text = if (state.isDeletingAll) "กำลังลบข้อมูลทั้งหมด..." else "ลบข้อมูลทั้งหมด (สำหรับทดสอบ)",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.expenseRed
                         )
+                    }
+
+                    if (!state.signInRequired) {
+                        OutlinedButton(
+                            onClick = onLogout,
+                            border = BorderStroke(1.dp, colors.border),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Logout,
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "ออกจากระบบ",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.inkSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -909,7 +775,8 @@ fun AutoSyncScreen(
             title = { Text("ลบข้อมูลทั้งหมด?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
-                    "รายการรับ-จ่ายทุกเดือนบนเซิร์ฟเวอร์ รวมถึงประวัติสลิปที่เคยอ่านในเครื่องนี้จะถูกลบทั้งหมด ไม่สามารถกู้คืนได้",
+                    "รายการรับ-จ่ายทุกเดือนบนเซิร์ฟเวอร์จะถูกลบทั้งหมด ไม่สามารถกู้คืนได้ " +
+                        "และระบบจะเริ่มรอรับเฉพาะสลิปใหม่ที่เข้ามาหลังจากนี้เท่านั้น",
                     fontSize = 14.sp,
                     lineHeight = 20.sp
                 )
@@ -922,35 +789,6 @@ fun AutoSyncScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDeleteAll = false }) {
-                    Text("ยกเลิก", color = colors.inkSecondary)
-                }
-            }
-        )
-    }
-
-    if (confirmRescan) {
-        AlertDialog(
-            onDismissRequest = { confirmRescan = false },
-            containerColor = colors.surface,
-            titleContentColor = colors.inkPrimary,
-            textContentColor = colors.inkSecondary,
-            title = { Text("อ่านสลิปใหม่ทั้งหมด?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
-            text = {
-                Text(
-                    "จะอ่านสลิปตั้งแต่ ${formatThaiMonthFull(state.sinceMonth)} อีกครั้ง รอบละไม่เกิน 100 ใบ " +
-                        "ใบที่บันทึกแล้วจะถูกข้าม แต่รายการที่คุณเคยลบอาจกลับมา",
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmRescan = false
-                    onRescanAll()
-                }) { Text("อ่านใหม่", color = colors.forestText, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRescan = false }) {
                     Text("ยกเลิก", color = colors.inkSecondary)
                 }
             }

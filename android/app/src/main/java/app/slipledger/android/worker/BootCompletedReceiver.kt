@@ -9,7 +9,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
         val store = SyncStore.getInstance(context)
-        if (store.isFolderWatchEnabled() && store.getWatchedFolders().isNotEmpty()) {
+        if (store.getWatchedFolders().isNotEmpty()) {
+            store.setFolderWatchEnabled(true)
             SlipWorkScheduler.scheduleBackgroundWatch(context)
         }
     }

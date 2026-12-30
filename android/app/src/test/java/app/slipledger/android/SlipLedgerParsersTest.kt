@@ -133,4 +133,95 @@ class SlipLedgerParsersTest {
         assertNotNull(parsedOtherDay)
         assertEquals("2026-12-30T05:00:00Z", parsedOtherDay!!.transactionDateIso)
     }
+
+    @Test
+    fun parsesThaiBankLineOaAndWalletsWhileRejectingPersonalLineChatsAndPromos() {
+        val ts = Instant.parse("2026-12-30T07:30:00Z").toEpochMilli()
+
+        val scbLineOa = BankNotificationParser.parseNotification(
+            packageName = BankNotificationParser.LINE_PACKAGE,
+            title = "SCB Connect",
+            body = "เงินออก 350.00 บาท จากบัญชี x1234 ไปยัง ร้านอาหาร ยอดคงเหลือ 9,000.00 บาท",
+            postedAtMs = ts
+        )
+        assertNotNull(scbLineOa)
+        assertEquals("expense", scbLineOa!!.type)
+        assertEquals(350.0, scbLineOa.amount, 0.001)
+
+        val paotang = BankNotificationParser.parseNotification(
+            packageName = "th.co.ktb.paotang",
+            title = "เป๋าตัง",
+            body = "ชำระเงิน 65.00 บาท ที่ร้าน กาแฟสด",
+            postedAtMs = ts
+        )
+        assertNotNull(paotang)
+        assertEquals(65.0, paotang!!.amount, 0.001)
+
+        // Personal LINE chat mentioning money transfer MUST be ignored
+        assertNull(
+            BankNotificationParser.parseNotification(
+                packageName = BankNotificationParser.LINE_PACKAGE,
+                title = "เพื่อนสนิท",
+                body = "โอนเงิน 500.00 บาท ไปยัง นายสมชาย แล้วนะ",
+                postedAtMs = ts
+            )
+        )
+
+        // Credit card / bank bill reminder or promo MUST be ignored
+        assertNull(
+            BankNotificationParser.parseNotification(
+                packageName = "com.ktc.ktcmobile",
+                title = "KTC Mobile",
+                body = "แจ้งเตือนยอดชำระ 2,500.00 บาท ครบกำหนดชำระวันที่ 5 ม.ค.",
+                postedAtMs = ts
+            )
+        )
+    }
+
+    @Test
+    fun parsesRealKrungthaiNextPromptPayIncomeAndRealPhoneBankPackages() {
+        val ts = Instant.parse("2026-12-30T10:50:20Z").toEpochMilli()
+
+        // Exact real-world Krungthai NEXT notification captured from device
+        val ktbPromptPay = BankNotificationParser.parseNotification(
+            packageName = "ktbcs.netbank",
+            title = "รับเงินสำเร็จ",
+            body = "ได้รับ +9.99 บาท เข้าพร้อมเพย์ จากบัญชี กสิกรไทย XXX-X-XX682-1",
+            postedAtMs = ts
+        )
+        assertNotNull(ktbPromptPay)
+        assertEquals("income", ktbPromptPay!!.type)
+        assertEquals(9.99, ktbPromptPay.amount, 0.001)
+
+        // Real GSB MyMo, Dime!, ShopeePay packages and integer baht amounts
+        val mymo = BankNotificationParser.parseNotification(
+            packageName = "com.mobilife.gsb.mymo",
+            title = "MyMo",
+            body = "โอนเงิน 50 บาท สำเร็จ",
+            postedAtMs = ts
+        )
+        assertNotNull(mymo)
+        assertEquals("expense", mymo!!.type)
+        assertEquals(50.0, mymo.amount, 0.001)
+
+        val dime = BankNotificationParser.parseNotification(
+            packageName = "com.dimekkp.dimeapp",
+            title = "Dime!",
+            body = "เงินเข้า +120 บาท จากพร้อมเพย์",
+            postedAtMs = ts
+        )
+        assertNotNull(dime)
+        assertEquals("income", dime!!.type)
+        assertEquals(120.0, dime.amount, 0.001)
+
+        val shopeepay = BankNotificationParser.parseNotification(
+            packageName = "com.beeasy.airpay",
+            title = "ShopeePay",
+            body = "ชำระเงิน 75 บาท สำเร็จ",
+            postedAtMs = ts
+        )
+        assertNotNull(shopeepay)
+        assertEquals("expense", shopeepay!!.type)
+        assertEquals(75.0, shopeepay.amount, 0.001)
+    }
 }

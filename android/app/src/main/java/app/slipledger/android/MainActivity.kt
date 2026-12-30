@@ -8,10 +8,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
@@ -37,8 +41,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -95,15 +99,25 @@ class MainActivity : ComponentActivity() {
     private var webReloadToken by mutableIntStateOf(0)
     private var toastMessage by mutableStateOf<String?>(null)
     private var pendingWebFileCallback: ValueCallback<Array<Uri>>? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val debouncedMediaCheck = Runnable {
+        if (store.getWatchedFolders().isNotEmpty()) {
+            SlipWorkScheduler.enqueueQuickNewCheck(this)
+        }
+    }
+    private val mediaObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            mainHandler.removeCallbacks(debouncedMediaCheck)
+            mainHandler.postDelayed(debouncedMediaCheck, 1500L)
+        }
+    }
 
     private var uiState by mutableStateOf(
         AutoSyncUiState(
             darkTheme = false,
             notificationPermissionGranted = false,
             notificationEnabled = true,
-            folderWatchEnabled = true,
             batteryOptimizedIgnored = true,
-            sinceMonth = SyncStore.currentBangkokMonth(),
             watchedFolders = emptyList(),
             syncLogs = emptyList(),
             isScanning = false,
@@ -137,7 +151,7 @@ class MainActivity : ComponentActivity() {
     private val mediaPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             // Re-arm ContentUriTrigger cleanly after permission response
-            if (store.isFolderWatchEnabled() && store.getWatchedFolders().isNotEmpty()) {
+            if (store.getWatchedFolders().isNotEmpty()) {
                 SlipWorkScheduler.scheduleBackgroundWatch(this)
             }
         }
@@ -169,9 +183,8 @@ class MainActivity : ComponentActivity() {
             store.setFolderWatchEnabled(true)
             ensureMediaReadPermissionForContentTrigger()
             SlipWorkScheduler.scheduleBackgroundWatch(this)
-            triggerManualScan()
             refreshUiState()
-            showToast("เพิ่มโฟลเดอร์ $displayName แล้ว กำลังสแกน...")
+            showToast("เริ่มเฝ้าดูโฟลเดอร์ $displayName แล้ว (อ่านเฉพาะรูปใหม่)")
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -188,9 +201,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        runCatching {
+            contentResolver.registerContentObserver(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                true,
+                mediaObserver
+            )
+        }
+    }
+
+    override fun onStop() {
+        mainHandler.removeCallbacks(debouncedMediaCheck)
+        runCatching { contentResolver.unregisterContentObserver(mediaObserver) }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshUiState()
+        if (store.getWatchedFolders().isNotEmpty()) {
+            SlipWorkScheduler.scheduleBackgroundWatch(this)
+            SlipWorkScheduler.enqueueQuickNewCheck(this)
+        }
     }
 
     override fun onPause() {
@@ -306,13 +340,13 @@ class MainActivity : ComponentActivity() {
                             },
                             icon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.AutoAwesome,
-                                    contentDescription = "อัตโนมัติ"
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = "ตั้งค่า"
                                 )
                             },
                             label = {
                                 Text(
-                                    text = "อัตโนมัติ",
+                                    text = "ตั้งค่า",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -380,28 +414,14 @@ class MainActivity : ComponentActivity() {
                                 refreshUiState()
                                 showToast("เอาโฟลเดอร์ออกแล้ว")
                             },
-                            onToggleFolderWatch = { enabled ->
-                                store.setFolderWatchEnabled(enabled)
-                                if (enabled && store.getWatchedFolders().isNotEmpty()) {
-                                    SlipWorkScheduler.scheduleBackgroundWatch(this@MainActivity)
-                                } else {
-                                    SlipWorkScheduler.cancelBackgroundWatch(this@MainActivity)
-                                }
-                                refreshUiState()
-                            },
-                            onChangeSinceMonth = { nextMonth ->
-                                store.setSinceMonth(nextMonth)
-                                refreshUiState()
-                            },
-                            onScanNow = {
-                                triggerManualScan()
-                            },
-                            onRescanAll = {
-                                store.clearSeenFilesForRescan()
+                            onCheckNewSlips = {
                                 triggerManualScan()
                             },
                             onDeleteAllData = {
                                 handleDeleteAllData()
+                            },
+                            onLogout = {
+                                handleLogout()
                             },
                             onSignIn = { selectedTab = 0 },
                             onRequestIgnoreBattery = {
@@ -483,6 +503,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun handleLogout() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            SlipLedgerApi.logout(store.getApiBaseUrl())
+            withContext(Dispatchers.Main) {
+                CookieManager.getInstance().removeAllCookies {
+                    CookieManager.getInstance().flush()
+                    refreshUiState()
+                    webReloadToken++
+                    selectedTab = 0
+                    showToast("ออกจากระบบแล้ว")
+                }
+            }
+        }
+    }
+
     private fun handleWebSignedIn() {
         CookieManager.getInstance().flush()
         refreshUiState()
@@ -504,9 +539,7 @@ class MainActivity : ComponentActivity() {
             darkTheme = store.isDarkTheme(),
             notificationPermissionGranted = isNotificationListenerEnabled(),
             notificationEnabled = store.isNotificationAutoSyncEnabled(),
-            folderWatchEnabled = store.isFolderWatchEnabled(),
             batteryOptimizedIgnored = isIgnoringBatteryOptimizations(),
-            sinceMonth = store.getSinceMonth(),
             watchedFolders = store.getWatchedFolders(),
             syncLogs = store.getSyncLogs(),
             lastScanMs = store.getLastScanTimestampMs(),
@@ -586,9 +619,9 @@ class MainActivity : ComponentActivity() {
                                 webReloadToken++
                                 showToast("บันทึกสลิปใหม่แล้ว $created ใบ")
                             } else if (dupes > 0) {
-                                showToast("สลิปทั้งหมดเคยบันทึกแล้ว")
+                                showToast("สลิปใหม่ทั้งหมดเคยบันทึกแล้ว")
                             } else {
-                                showToast("ยังไม่มีสลิปใหม่ในช่วงเดือนที่เลือก")
+                                showToast("ยังไม่มีรูปสลิปใหม่ในโฟลเดอร์")
                             }
                         }
                     }

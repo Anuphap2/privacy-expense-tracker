@@ -52,17 +52,13 @@ class SlipFolderScanWorker(
                 runScanLocked(store, isManual)
             }
         } finally {
-            if (rearmTrigger && store.isFolderWatchEnabled() && store.getWatchedFolders().isNotEmpty()) {
+            if (rearmTrigger && store.getWatchedFolders().isNotEmpty()) {
                 SlipWorkScheduler.armMediaContentTrigger(applicationContext)
             }
         }
     }
 
     private suspend fun runScanLocked(store: SyncStore, isManual: Boolean): Result {
-        if (!isManual && !store.isFolderWatchEnabled()) {
-            return Result.success()
-        }
-
         // Without a session every upload fails, so do not spend battery on OCR
         if (!SlipLedgerApi.hasSession(store.getApiBaseUrl())) {
             return Result.success(workDataOf(OUT_AUTH_REQUIRED to true))
@@ -77,15 +73,28 @@ class SlipFolderScanWorker(
             return Result.success()
         }
 
-        val sinceMonth = store.getSinceMonth()
-        val sinceMs = FilenameTimestampParser.startOfMonthBangkokMs(sinceMonth)
+        // Only read NEW images arriving after watching started (or after the last wipe/reset).
+        val baselineMs = store.getWatchBaselineMs().let { existing ->
+            if (existing > 0L) existing else {
+                val now = System.currentTimeMillis()
+                // If any legacy folder lacked addedAtMs, anchor baseline to now so old files are not imported
+                if (folders.any { it.addedAtMs <= 0L }) {
+                    store.setWatchBaselineMs(now)
+                    now
+                } else {
+                    0L
+                }
+            }
+        }
+
         val seenKeys = store.getSeenFileKeys()
         val maxBatch = if (isManual) MAX_MANUAL_BATCH else MAX_BACKGROUND_BATCH
 
         val rawCandidates = mutableListOf<CandidateDoc>()
         for (folder in folders) {
             val treeUri = runCatching { Uri.parse(folder.uriString) }.getOrNull() ?: continue
-            collectCandidatesFast(treeUri, sinceMs, seenKeys, rawCandidates)
+            val folderCutoffMs = maxOf(folder.addedAtMs, baselineMs) - NEW_FILE_GRACE_MS
+            collectCandidatesFast(treeUri, folderCutoffMs, seenKeys, rawCandidates)
         }
 
         store.setLastScanTimestampMs(System.currentTimeMillis())
@@ -301,5 +310,6 @@ class SlipFolderScanWorker(
         private const val MAX_FOLDER_DEPTH = 2
         private const val MAX_BACKGROUND_BATCH = 12
         private const val MAX_MANUAL_BATCH = 100
+        private const val NEW_FILE_GRACE_MS = 10_000L
     }
 }

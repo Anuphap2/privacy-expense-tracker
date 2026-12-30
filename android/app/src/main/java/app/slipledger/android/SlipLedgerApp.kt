@@ -14,7 +14,8 @@ class SlipLedgerApp : Application() {
         createNotificationChannels()
 
         val store = SyncStore.getInstance(this)
-        if (store.isFolderWatchEnabled() && store.getWatchedFolders().isNotEmpty()) {
+        if (store.getWatchedFolders().isNotEmpty()) {
+            store.setFolderWatchEnabled(true)
             SlipWorkScheduler.scheduleBackgroundWatch(this)
         }
     }

@@ -13,44 +13,85 @@ import kotlin.math.roundToLong
  */
 object BankNotificationParser {
 
+    const val LINE_PACKAGE = "jp.naver.line.android"
+
+    /** Official Thai bank, e-wallet, and credit card apps only. */
     val SUPPORTED_BANK_PACKAGES: Map<String, String> = mapOf(
+        // Major Thai banks
         "ktbcs.netbank" to "Krungthai NEXT",
+        "th.co.ktb.next" to "Krungthai NEXT",
         "com.kasikorn.retail.mbanking.wap" to "K PLUS",
         "com.kasikornbank.kplus.make" to "MAKE by KBank",
         "com.kbtg.make" to "MAKE by KBank",
         "com.scb.phone" to "SCB EASY",
         "com.bbl.mobilebanking" to "Bangkok Bank",
         "com.krungsri.kma" to "KMA",
+        "com.krungsri.kept" to "Kept by Krungsri",
         "com.TMBTOUCH.PRODUCTION" to "ttb touch",
+        "com.mobilife.gsb.mymo" to "MyMo",
         "com.gsb.mymo" to "MyMo",
-        "th.co.truemoney.wallet" to "TrueMoney",
         "com.baac.baacmobile" to "BAAC A-Mobile",
+        "th.co.baac.amobile" to "BAAC A-Mobile",
+        "com.baac.amobileplus" to "BAAC A-Mobile",
         "com.uob.mightymy" to "UOB TMRW",
-        "com.cimbthai.digital" to "CIMB Thai"
+        "com.uob.tmrw.th" to "UOB TMRW",
+        "com.cimbthai.digital" to "CIMB Thai",
+        "com.kkp.mobile" to "KKP Mobile",
+        "com.dimekkp.dimeapp" to "Dime!",
+        "th.co.kkpfg.dime" to "Dime!",
+        "com.lhbank.lhb" to "LHB You",
+        "th.co.lhbank.lhb_you" to "LHB You",
+        "com.ghbank.ghball" to "GHB ALL GEN",
+        "th.co.ghbank.ghballgen" to "GHB ALL GEN",
+        "com.tisco.mywealth" to "TISCO",
+        "com.icbc.mobile.abroadapp" to "ICBC Thai",
+        "com.ibank.mobile" to "ibank",
+        // Thai e-wallets, government wallet & credit card apps
+        "th.co.truemoney.wallet" to "TrueMoney",
+        "com.ktb.customer.qr" to "เป๋าตัง",
+        "th.co.ktb.paotang" to "เป๋าตัง",
+        "com.krungthai.paotang" to "เป๋าตัง",
+        "com.beeasy.airpay" to "ShopeePay",
+        "com.shopeepay.th" to "ShopeePay",
+        "com.airpay.th" to "ShopeePay",
+        "com.linecorp.linepay" to "LINE Pay",
+        "com.ktc.ktcmobile" to "KTC Mobile",
+        "com.krungsri.uchoose" to "UCHOOSE",
+        "th.co.cardx.app" to "CardX",
+        "com.aeonthailand.aeonthaimobile" to "AEON Thai"
+    )
+
+    /** Official Thai bank LINE OA titles allowed from LINE (never personal or group chats). */
+    private val BANK_LINE_OA_TITLE_REGEX = Regex(
+        "^(?:kbank\\s*live|scb\\s*connect|krungthai\\s*connext|line\\s*bk|bualuang|krungsri(?:\\s*simple)?|ttb\\s*connect|gsb\\s*now|baac\\s*family|truemoney|ktc|cardx|uob|cimb)(?:\\b|\\s|$)",
+        RegexOption.IGNORE_CASE
     )
 
     private val IGNORED_NOISE_REGEX = Regex(
-        "\\botp\\b|รหัสผ่าน|รหัสยืนยัน|โปรโมชั|ส่วนลด|คูปอง|สินเชื่อ|กู้เงิน|เข้าสู่ระบบ|login|verification\\s*code|แจ้งเตือนความปลอดภัย",
+        "\\botp\\b|รหัสผ่าน|รหัสยืนยัน|โปรโมชั|ส่วนลด|คูปอง|สินเชื่อ|กู้เงิน|เข้าสู่ระบบ|login|verification\\s*code|แจ้งเตือนความปลอดภัย|ชวนเพื่อน|สิทธิพิเศษ|คะแนนสะสม|แลกพอยท์|ผ่อน\\s*0%|สมัครบัตร|วงเงินอนุมัติ|ครบกำหนดชำระ|แจ้งเตือนยอดชำระ|อัปเดตเวอร์ชัน",
         RegexOption.IGNORE_CASE
     )
 
     private val INCOME_REGEX = Regex(
-        "เงินเข้า|รับโอน|ได้รับเงิน|เข้าบัญชี|ฝากเงิน|คืนเงิน|cashback|credited|received|deposit|money\\s*in",
+        "เงินเข้า|รับเงิน|รับโอน|ได้รับ|เข้าบัญชี|เข้าพร้อมเพย์|เข้าวอลเล็ต|ฝากเงิน|ฝากเข้า|คืนเงิน|เติมเงินเข้า|cashback|credited|received|deposit|money\\s*in",
         RegexOption.IGNORE_CASE
     )
 
     private val EXPENSE_REGEX = Regex(
-        "เงินออก|โอนเงิน|ชำระเงิน|ชำระค่า|จ่ายเงิน|หักบัญชี|ถอนเงิน|ใช้จ่าย|รูดบัตร|ซื้อสินค้า|payment|paid|transfer(?:red)?|debited|withdraw|spent|money\\s*out",
+        "เงินออก|โอนเงิน|โอนออก|โอนให้|โอนสำเร็จ|ชำระเงิน|ชำระค่า|ชำระสำเร็จ|จ่ายเงิน|จ่ายค่า|จ่ายบิล|จ่ายสำเร็จ|จ่ายให้|สแกนจ่าย|หักบัญชี|ตัดบัญชี|หักเงิน|ตัดเงิน|ถอนเงิน|ถอนออก|ใช้จ่าย|รูดบัตร|ใช้บัตร|ซื้อสินค้า|payment|paid|transfer(?:red)?|debited|withdraw|spent|money\\s*out|purchase",
         RegexOption.IGNORE_CASE
     )
 
+    private val SIGNED_PLUS_AMOUNT_REGEX = Regex("\\+\\s*(?:฿|thb)?\\s*[0-9][0-9,.]*\\s*(?:บาท|บ\\.|thb|฿)?", RegexOption.IGNORE_CASE)
+    private val SIGNED_MINUS_AMOUNT_REGEX = Regex("-\\s*(?:฿|thb)?\\s*[0-9][0-9,.]*\\s*(?:บาท|บ\\.|thb|฿)", RegexOption.IGNORE_CASE)
+
     private val AMOUNT_WITH_CURRENCY_REGEX = Regex(
-        "(?:฿|thb)\\s*([0-9][0-9,.]*[.,]\\d{2}|[0-9]{1,3}(?:,[0-9]{3})+)|([0-9][0-9,.]*[.,]\\d{2}|[0-9]{1,3}(?:,[0-9]{3})+)\\s*(?:บาท|thb|฿)",
+        "(?:฿|thb)\\s*[+\\-]?\\s*([0-9][0-9,.]*)|[+\\-]?\\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\\.\\d{1,2})?|[0-9]+(?:\\.\\d{1,2})?)\\s*(?:บาท|บ\\.|thb|฿)",
         RegexOption.IGNORE_CASE
     )
 
     private val AMOUNT_AFTER_KEYWORD_REGEX = Regex(
-        "(?:จำนวน(?:เงิน)?|ยอด(?:เงิน)?|เงินออก|เงินเข้า|โอนเงิน|ชำระ(?:เงิน)?|จ่าย(?:เงิน)?|หักบัญชี|รับโอน|amount)\\s*[:\\-]?\\s*([0-9][0-9,.]*[.,]\\d{2})",
+        "(?:จำนวน(?:เงิน)?|ยอด(?:เงิน)?|เงินออก|เงินเข้า|โอนเงิน|โอนออก|รับเงิน|ได้รับ|ชำระ(?:เงิน|ค่า)?|จ่าย(?:เงิน|ค่า)?|หักบัญชี|ตัดบัญชี|รับโอน|amount)\\s*[:\\-]?\\s*[+\\-]?\\s*(?:฿|thb)?\\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\\.\\d{1,2})?|[0-9]+(?:\\.\\d{1,2})?)(?![0-9A-Za-z])",
         RegexOption.IGNORE_CASE
     )
 
@@ -66,7 +107,20 @@ object BankNotificationParser {
     )
 
     fun isSupportedBankPackage(packageName: String?): Boolean {
-        return packageName != null && SUPPORTED_BANK_PACKAGES.containsKey(packageName)
+        return packageName != null && (
+            SUPPORTED_BANK_PACKAGES.containsKey(packageName) || packageName == LINE_PACKAGE
+            )
+    }
+
+    private fun resolveBankLabel(packageName: String, title: String?): String? {
+        SUPPORTED_BANK_PACKAGES[packageName]?.let { return it }
+        if (packageName == LINE_PACKAGE) {
+            val cleanTitle = title?.trim().orEmpty()
+            if (cleanTitle.isNotEmpty() && BANK_LINE_OA_TITLE_REGEX.containsMatchIn(cleanTitle)) {
+                return cleanTitle.take(30)
+            }
+        }
+        return null
     }
 
     fun parseNotification(
@@ -75,7 +129,7 @@ object BankNotificationParser {
         body: String?,
         postedAtMs: Long
     ): ParsedTransactionPayload? {
-        val bankLabel = SUPPORTED_BANK_PACKAGES[packageName] ?: return null
+        val bankLabel = resolveBankLabel(packageName, title) ?: return null
         val combined = listOfNotNull(title?.trim(), body?.trim())
             .filter { it.isNotEmpty() }
             .joinToString("\n")
@@ -87,12 +141,19 @@ object BankNotificationParser {
         // Strip trailing "ยอดคงเหลือ xxx.xx บาท" so balance is never mistaken for transaction amount
         val withoutBalance = BALANCE_SEGMENT_REGEX.replace(normalized, " ")
 
-        val isIncome = INCOME_REGEX.containsMatchIn(withoutBalance)
-        val isExpense = EXPENSE_REGEX.containsMatchIn(withoutBalance)
+        val isIncome = INCOME_REGEX.containsMatchIn(withoutBalance) ||
+            SIGNED_PLUS_AMOUNT_REGEX.containsMatchIn(withoutBalance)
+        val isExpense = EXPENSE_REGEX.containsMatchIn(withoutBalance) ||
+            SIGNED_MINUS_AMOUNT_REGEX.containsMatchIn(withoutBalance)
         if (!isIncome && !isExpense) return null
 
-        // If both keywords appear (rare, e.g. "ได้รับเงินโอน"), income takes priority when "เงินเข้า/รับโอน/ได้รับเงิน" is present
-        val txType = if (isIncome && !withoutBalance.contains("เงินออก") && !withoutBalance.contains("หักบัญชี")) {
+        // Explicit negative sign or expense keywords ("เงินออก/หักบัญชี/ตัดบัญชี/โอนออก") win over generic words
+        val explicitExpense = withoutBalance.contains("เงินออก") ||
+            withoutBalance.contains("หักบัญชี") ||
+            withoutBalance.contains("ตัดบัญชี") ||
+            withoutBalance.contains("โอนออก") ||
+            SIGNED_MINUS_AMOUNT_REGEX.containsMatchIn(withoutBalance)
+        val txType = if (isIncome && !explicitExpense) {
             "income"
         } else {
             "expense"
@@ -134,12 +195,13 @@ object BankNotificationParser {
     }
 
     private fun extractNotificationAmount(text: String): Double? {
-        AMOUNT_AFTER_KEYWORD_REGEX.find(text)?.let { m ->
-            SlipTextParser.parseNumericAmount(m.groupValues[1])?.let { return it }
-        }
+        // Currency-tagged amounts ("+9.99 บาท", "50 บาท", "฿120") have highest precision
         AMOUNT_WITH_CURRENCY_REGEX.find(text)?.let { m ->
             val raw = m.groupValues[1].ifEmpty { m.groupValues[2] }
             SlipTextParser.parseNumericAmount(raw)?.let { return it }
+        }
+        AMOUNT_AFTER_KEYWORD_REGEX.find(text)?.let { m ->
+            SlipTextParser.parseNumericAmount(m.groupValues[1])?.let { return it }
         }
         return null
     }

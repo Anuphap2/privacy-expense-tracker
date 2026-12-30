@@ -131,4 +131,18 @@ object SlipLedgerApi {
             DeleteAllResult.Failure(e.message ?: "Network error")
         }
     }
+
+    fun logout(baseUrl: String) {
+        val session = currentSession(baseUrl)
+        if (session != null) {
+            val request = Request.Builder()
+                .url("${baseUrl.trimEnd('/')}/api/auth/logout")
+                .header("Accept", "application/json")
+                .header("Cookie", session)
+                .post("".toRequestBody(JSON_MEDIA))
+                .build()
+            runCatching { client.newCall(request).execute().close() }
+        }
+        rejectedSession = null
+    }
 }

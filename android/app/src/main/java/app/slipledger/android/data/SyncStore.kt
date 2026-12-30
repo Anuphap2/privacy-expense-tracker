@@ -177,7 +177,10 @@ class SyncStore private constructor(context: Context) {
         prefs.edit().remove(KEY_SEEN_FILES).apply()
     }
 
-    /** Clears seen files, dedup fingerprints, pending queue, and sync logs while keeping folders and settings. */
+    /**
+     * Clears seen files, dedup fingerprints, pending queue, and sync logs while keeping folders and settings.
+     * Also advances watchBaselineMs to now so old pre-existing slips in watched folders are NOT re-imported.
+     */
     @Synchronized
     fun clearAllLocalSyncState() {
         prefs.edit()
@@ -186,7 +189,16 @@ class SyncStore private constructor(context: Context) {
             .remove(KEY_PENDING_UPLOADS)
             .remove(KEY_SYNC_LOGS)
             .remove(KEY_LAST_SCAN_MS)
+            .putLong(KEY_WATCH_BASELINE_MS, System.currentTimeMillis())
             .apply()
+    }
+
+    @Synchronized
+    fun getWatchBaselineMs(): Long = prefs.getLong(KEY_WATCH_BASELINE_MS, 0L)
+
+    @Synchronized
+    fun setWatchBaselineMs(ts: Long) {
+        prefs.edit().putLong(KEY_WATCH_BASELINE_MS, ts).apply()
     }
 
     /**
@@ -362,6 +374,7 @@ class SyncStore private constructor(context: Context) {
         private const val KEY_PENDING_UPLOADS = "pending_uploads"
         private const val KEY_LAST_SYNC_MS = "last_sync_ms"
         private const val KEY_LAST_SCAN_MS = "last_scan_ms"
+        private const val KEY_WATCH_BASELINE_MS = "watch_baseline_ms"
 
         private const val MAX_SEEN_FILES = 5_000
         private const val MAX_FINGERPRINTS = 120
