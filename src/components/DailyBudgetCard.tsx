@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { formatBahtShort } from "../lib/format";
+import { formatBahtShort, formatNumberInputFromValue, parseAmountInput } from "../lib/format";
+import { AmountInput } from "./FormParts";
 import { Modal } from "./Modal";
 
 interface BudgetSheetProps {
@@ -19,7 +20,7 @@ export function BudgetSheet({ open, dailyBudget, saving, onClose, onSaveBudget }
 
   useEffect(() => {
     if (!open) return;
-    setDraft(dailyBudget !== null ? String(dailyBudget) : "");
+    setDraft(dailyBudget !== null ? formatNumberInputFromValue(dailyBudget) : "");
     setError(null);
   }, [open, dailyBudget]);
 
@@ -29,7 +30,7 @@ export function BudgetSheet({ open, dailyBudget, saving, onClose, onSaveBudget }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const parsed = Number.parseFloat(draft.replace(/,/g, "").trim());
+    const parsed = parseAmountInput(draft);
     if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 10_000_000) {
       setError("ใส่งบที่มากกว่า 0 บาท");
       return;
@@ -37,6 +38,8 @@ export function BudgetSheet({ open, dailyBudget, saving, onClose, onSaveBudget }
     setError(null);
     await save(Math.round(parsed * 100) / 100);
   }
+
+  const parsedDraft = parseAmountInput(draft);
 
   return (
     <Modal open={open} title="งบต่อวัน" onClose={onClose}>
@@ -48,17 +51,13 @@ export function BudgetSheet({ open, dailyBudget, saving, onClose, onSaveBudget }
           <label htmlFor="daily-budget" className="label">
             วันละกี่บาท
           </label>
-          <input
+          <AmountInput
             id="daily-budget"
-            type="text"
-            inputMode="decimal"
-            autoFocus
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={setDraft}
             placeholder="500"
+            autoFocus
             disabled={saving}
-            className="field"
-            style={{ height: 60, fontSize: 28, fontWeight: 700 }}
           />
         </div>
         <div className="grid grid-cols-4 gap-2" role="group" aria-label="งบที่ใช้บ่อย">
@@ -66,8 +65,8 @@ export function BudgetSheet({ open, dailyBudget, saving, onClose, onSaveBudget }
             <button
               key={preset}
               type="button"
-              aria-pressed={draft === String(preset)}
-              onClick={() => setDraft(String(preset))}
+              aria-pressed={parsedDraft === preset}
+              onClick={() => setDraft(formatNumberInputFromValue(preset))}
               className="chip justify-center px-0"
             >
               {formatBahtShort(preset)}

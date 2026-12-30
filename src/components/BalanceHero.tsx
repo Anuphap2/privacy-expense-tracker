@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Pencil } from "lucide-react";
 import type { DailyBudgetSnapshot, MonthlySummary } from "../types";
-import { formatBahtShort, getCurrentMonthValue } from "../lib/format";
+import { formatBahtShort, formatCount, getCurrentMonthValue } from "../lib/format";
 import { DogMascot } from "./DogMascot";
 
 interface BalanceHeroProps {
@@ -30,7 +30,7 @@ function Meter({ used, over, label }: { used: number; over: boolean; label: stri
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(percent)}
-      className="h-2 w-full overflow-hidden rounded-full bg-[var(--hero-track)]"
+      className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--hero-track)]"
     >
       <div
         className="h-full rounded-full transition-[width] duration-300 ease-out"
@@ -54,7 +54,6 @@ export function BalanceHero({
   topBar,
 }: BalanceHeroProps) {
   const isCurrentMonth = month === getCurrentMonthValue();
-  // Without budget data (offline, server error) fall back to the month total instead of waiting forever
   const showToday = view === "today" && isCurrentMonth && (snapshot !== null || loadingBudget);
   const budget = snapshot?.daily_budget ?? null;
   const spentToday = snapshot?.today_expense ?? 0;
@@ -77,12 +76,18 @@ export function BalanceHero({
           over={isOver}
           label={`ใช้ไป ${formatBahtShort(spentToday)} จากงบ ${formatBahtShort(budget)}`}
         />
-        <div className="mt-1 flex items-center justify-between gap-2">
-          <p className="text-[15px] text-[var(--hero-muted)]">
-            ใช้ไป {formatBahtShort(spentToday)} จากงบ {formatBahtShort(budget)}
-          </p>
-          <button type="button" onClick={onEditBudget} aria-label="แก้งบต่อวัน" className="icon-btn -mr-3">
-            <Pencil className="h-4 w-4" aria-hidden="true" />
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pr-24">
+          <span className="text-[14px] text-[var(--hero-muted)]">
+            ใช้ไป <strong className="font-semibold text-[var(--hero-ink)]">{formatBahtShort(spentToday)}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={onEditBudget}
+            aria-label={`แก้งบต่อวัน ปัจจุบัน ${formatBahtShort(budget)}`}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--hero-raised)] px-3 py-1 text-[13px] font-medium text-[var(--hero-ink)] transition-opacity hover:opacity-90"
+          >
+            งบ {formatBahtShort(budget)}/วัน
+            <Pencil className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
           </button>
         </div>
       </>
@@ -94,7 +99,7 @@ export function BalanceHero({
       <button
         type="button"
         onClick={onEditBudget}
-        className="btn bg-[var(--hero-raised)] text-[var(--hero-ink)] hover:opacity-90"
+        className="btn min-h-11 bg-[var(--hero-raised)] text-[var(--hero-ink)] hover:opacity-90"
       >
         ตั้งงบต่อวัน
       </button>
@@ -116,46 +121,56 @@ export function BalanceHero({
             label={`จ่ายไป ${Math.round(spentShare)}% ของรายรับ`}
           />
         )}
-        <p className={`mt-2 text-[15px] text-[var(--hero-muted)] ${fullBleed ? "pr-24" : ""}`}>
-          รับ {formatBahtShort(summary.income)}
-          <br />
-          จ่าย {formatBahtShort(summary.expense)}
-          {spentShare !== null && ` (${Math.round(spentShare)}%)`}
-        </p>
+        <div className={`mt-3 grid grid-cols-2 gap-2 ${fullBleed ? "pr-24" : ""}`}>
+          <div className="rounded-xl bg-[var(--hero-raised)] px-3 py-2">
+            <p className="text-[12px] text-[var(--hero-muted)]">รายรับ</p>
+            <p className="truncate text-[15px] font-semibold text-[var(--hero-ink)]">
+              {formatBahtShort(summary.income)}
+            </p>
+          </div>
+          <div className="rounded-xl bg-[var(--hero-raised)] px-3 py-2">
+            <p className="text-[12px] text-[var(--hero-muted)]">
+              รายจ่าย{spentShare !== null ? ` (${Math.round(spentShare)}%)` : ""}
+            </p>
+            <p className="truncate text-[15px] font-semibold text-[var(--hero-ink)]">
+              {formatBahtShort(summary.expense)}
+            </p>
+          </div>
+        </div>
       </>
     );
   } else {
     headline = "ใช้ไปทั้งเดือน";
     figure = summary.expense;
     detail = (
-      <p className="text-[15px] text-[var(--hero-muted)]">
+      <p className="pr-24 text-[15px] text-[var(--hero-muted)]">
         {summary.income > 0
-          ? `รับ ${formatBahtShort(summary.income)} ${summary.balance < 0 ? "ใช้เกิน" : "เหลือ"} ${formatBahtShort(Math.abs(summary.balance))}`
-          : `จดไว้ ${summary.count} รายการ`}
+          ? `รับ ${formatBahtShort(summary.income)} · ${summary.balance < 0 ? "ใช้เกิน" : "เหลือ"} ${formatBahtShort(Math.abs(summary.balance))}`
+          : `จดไว้ ${formatCount(summary.count)} รายการ`}
       </p>
     );
   }
 
   const mood = ocrProcessing ? "sniffing" : isOver || unavailable ? "worried" : summary.count === 0 ? "sleepy" : "happy";
-  const showMonthLine = showToday && !waiting && !unavailable;
+  const showMonthLine = showToday && !waiting && !unavailable && fullBleed;
 
   return (
     <section
       aria-label="สรุปยอดเงิน"
       aria-busy={waiting}
       className={`on-hero relative bg-[var(--hero)] text-[var(--hero-ink)] ${
-        fullBleed ? "px-5 pt-[env(safe-area-inset-top)] pb-12" : "overflow-hidden rounded-3xl p-5"
+        fullBleed ? "px-5 pt-[env(safe-area-inset-top)] pb-12" : "overflow-hidden rounded-3xl p-5 pb-6"
       }`}
     >
       {topBar}
 
       <div className={fullBleed ? "pt-3" : ""}>
-        <p className="text-[15px] font-medium text-[var(--hero-muted)]">{headline}</p>
+        <p className="text-[14px] font-medium text-[var(--hero-muted)]">{headline}</p>
         {waiting ? (
-          <div className="mt-2 mb-4 h-9 w-40 animate-pulse rounded-lg bg-[var(--hero-raised)]" />
+          <div className="mt-2 mb-4 h-10 w-44 animate-pulse rounded-xl bg-[var(--hero-raised)]" />
         ) : (
           <p
-            className={`mb-3 text-[40px] leading-[1.2] font-bold tracking-tight break-words ${
+            className={`mb-3 text-[40px] leading-[1.15] font-bold tracking-tight break-words ${
               isOver ? "text-[var(--hero-over)]" : ""
             }`}
           >
@@ -166,16 +181,16 @@ export function BalanceHero({
       </div>
 
       {showMonthLine && (
-        <p className={`mt-2 text-[15px] text-[var(--hero-muted)] pr-24`}>
-          ทั้งเดือนใช้ไป {formatBahtShort(summary.expense)}
+        <p className="mt-2.5 pr-24 text-[14px] text-[var(--hero-muted)]">
+          ทั้งเดือนใช้ไป <strong className="font-semibold text-[var(--hero-ink)]">{formatBahtShort(summary.expense)}</strong>
         </p>
       )}
 
       <DogMascot
         mood={mood}
-        size={fullBleed ? 84 : 72}
+        size={fullBleed ? 84 : 78}
         peeking
-        className={`pointer-events-none absolute ${fullBleed ? "right-5 bottom-[21px]" : "right-5 -bottom-1"}`}
+        className={`pointer-events-none absolute ${fullBleed ? "right-5 bottom-[20px]" : "right-4 bottom-0"}`}
       />
     </section>
   );

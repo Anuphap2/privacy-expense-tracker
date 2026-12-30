@@ -43,6 +43,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+            <!-- Receives Google OAuth callback from external browser -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="auth-callback"
+                    android:scheme="dogsearch" />
+            </intent-filter>
         </activity>
 
         <!-- Event-driven real-time bank notification parser (0% CPU when idle) -->

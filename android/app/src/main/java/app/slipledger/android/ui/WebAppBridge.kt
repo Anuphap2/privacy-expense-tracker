@@ -16,7 +16,8 @@ class WebAppBridge(
     private val onClearLocalSyncCache: () -> Unit,
     private val onRefreshSync: () -> Unit,
     private val onDataChanged: () -> Unit,
-    private val onWebNavReady: () -> Unit
+    private val onWebNavReady: () -> Unit,
+    private val onOpenExternalAuth: (String) -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -58,6 +59,14 @@ class WebAppBridge(
     @JavascriptInterface
     fun webNavReady() {
         mainHandler.post { onWebNavReady() }
+    }
+
+    /** Launches Google OAuth in the system browser because Google blocks embedded WebViews. */
+    @JavascriptInterface
+    fun openExternalAuth(url: String) {
+        if (url.startsWith("https://")) {
+            mainHandler.post { onOpenExternalAuth(url) }
+        }
     }
 
     companion object {

@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build-apk:
     name: Test & Build SlipLedger.apk
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-latest"
-          NOTES="## DogSearch Android (v1.7.0)\n\n- หน้าตาใหม่ทั้งแอพ หน้าตั้งค่า และวิดเจ็ตทั้ง 2 ตัว\n- แจ้งเตือนขึ้นทันทีที่เห็นยอด แล้วเปลี่ยนเป็นผลในอันเดิม\n- อ่านสลิปเร็วขึ้น และอ่านวันที่กับชื่อผู้รับแม่นขึ้น\n\n**วิธีติดตั้ง:** ดาวน์โหลดไฟล์ \`DogSearch.apk\` ด้านล่างแล้วแตะติดตั้งบน Android"
+          NOTES="## DogSearch Android (v1.8.0)\n\n- รองรับหลายบัญชี (Google Login, ชื่อผู้ใช้+รหัสผ่าน, หรือเริ่มใช้ทันที)\n- ปรับหน้าตาวิดเจ็ตทั้ง 2 ตัวให้สวย อ่านง่าย มีการ์ดสถิติและลูกน้ำคั่นหลักพันครบ\n- แสดงชื่อบัญชีที่กำลังซิงก์อยู่ในหน้าตั้งค่า\n\n**วิธีติดตั้ง:** ดาวน์โหลดไฟล์ \`DogSearch.apk\` ด้านล่างแล้วแตะติดตั้งบน Android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" DogSearch.apk --clobber
             gh release edit "$TAG" --title "DogSearch Android (Latest)" --notes "$(printf "$NOTES")"

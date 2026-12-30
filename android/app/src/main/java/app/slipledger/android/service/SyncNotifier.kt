@@ -47,11 +47,15 @@ object SyncNotifier {
 
     private fun formatAmount(amount: Double): String {
         val format = NumberFormat.getNumberInstance(Locale.US).apply {
+            isGroupingUsed = true
             minimumFractionDigits = 2
             maximumFractionDigits = 2
         }
         return "฿${format.format(amount)}"
     }
+
+    private fun formatCount(count: Int): String =
+        NumberFormat.getIntegerInstance(Locale.US).format(count)
 
     private fun signedAmount(payload: ParsedTransactionPayload): String =
         (if (payload.type == "income") "+" else "-") + formatAmount(payload.amount)
@@ -150,7 +154,7 @@ object SyncNotifier {
         post(
             context,
             ID_BATCH,
-            builder(context, SlipLedgerApp.CHANNEL_RECORDED, "จดให้แล้ว ${payloads.size} รายการ", body)
+            builder(context, SlipLedgerApp.CHANNEL_RECORDED, "จดให้แล้ว ${formatCount(payloads.size)} รายการ", body)
         )
     }
 

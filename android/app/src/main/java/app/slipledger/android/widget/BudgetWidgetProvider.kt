@@ -12,7 +12,7 @@ import app.slipledger.android.data.WidgetSummarySnapshot
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Home screen widget: how much of today's budget is left. Same look as the header of the web page. */
+/** Home screen widget: how much of today's budget is left. Matches the DogSearch hero card. */
 class BudgetWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(
@@ -68,8 +68,8 @@ class BudgetWidgetProvider : AppWidgetProvider() {
             val detail: String
             when {
                 snapshot == null -> {
-                    label = "งบวันนี้"
-                    amount = "DogSearch"
+                    label = "DogSearch"
+                    amount = "งบวันนี้"
                     detail = "แตะเพื่อเข้าสู่ระบบ"
                 }
                 budget == null -> {
@@ -80,10 +80,15 @@ class BudgetWidgetProvider : AppWidgetProvider() {
                 else -> {
                     label = if (isOver) "วันนี้ใช้เกินไป" else "วันนี้ใช้ได้อีก"
                     amount = WidgetUpdater.formatBaht(abs(remaining))
-                    detail = "ใช้ ${WidgetUpdater.formatBaht(spent)} จาก ${WidgetUpdater.formatBaht(budget)}"
+                    detail = "ใช้ไป ${WidgetUpdater.formatBaht(spent)} / งบ ${WidgetUpdater.formatBaht(budget)}"
                 }
             }
             views.setTextViewText(R.id.widget_budget_label, label + age)
+            views.setInt(
+                R.id.widget_budget_label,
+                "setBackgroundResource",
+                if (isOver) R.drawable.widget_hero_pill_over_bg else R.drawable.widget_hero_pill_bg
+            )
             views.setTextViewText(R.id.widget_budget_amount, amount)
             views.setTextColor(
                 R.id.widget_budget_amount,

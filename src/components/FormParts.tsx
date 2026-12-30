@@ -1,4 +1,6 @@
+import { useRef, type ChangeEvent } from "react";
 import { getCategoriesForType, type TransactionType } from "../types";
+import { formatAmountInput } from "../lib/format";
 import { CategoryIcon } from "./CategoryBadge";
 
 interface TypeSwitchProps {
@@ -54,6 +56,95 @@ export function CategoryPicker({ type, value, disabled, onChange }: CategoryPick
           {category}
         </button>
       ))}
+    </div>
+  );
+}
+
+interface AmountInputProps {
+  id: string;
+  value: string;
+  onChange: (formatted: string) => void;
+  placeholder?: string;
+  disabled?: boolean;
+  required?: boolean;
+  autoFocus?: boolean;
+  size?: "lg" | "md";
+}
+
+/**
+ * Currency input with live thousands commas (e.g. 12,500.50) and stable caret position.
+ */
+export function AmountInput({
+  id,
+  value,
+  onChange,
+  placeholder = "0",
+  disabled,
+  required,
+  autoFocus,
+  size = "md",
+}: AmountInputProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  function handleChange(event: ChangeEvent<HTMLInputElement>) {
+    const raw = event.target.value;
+    const caret = event.target.selectionStart ?? raw.length;
+    const nonCommaBeforeCaret = raw.slice(0, caret).replace(/[^\d.]/g, "").length;
+    const formatted = formatAmountInput(raw);
+    onChange(formatted);
+
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      let seen = 0;
+      let nextPos = formatted.length;
+      for (let i = 0; i < formatted.length; i += 1) {
+        if (seen >= nonCommaBeforeCaret) {
+          nextPos = i;
+          break;
+        }
+        if (formatted[i] !== ",") {
+          seen += 1;
+        }
+      }
+      if (seen >= nonCommaBeforeCaret && nextPos === formatted.length) {
+        nextPos = formatted.length;
+      }
+      try {
+        el.setSelectionRange(nextPos, nextPos);
+      } catch {
+        // ignore if input lost focus
+      }
+    });
+  }
+
+  const height = size === "lg" ? 68 : 58;
+  const fontSize = size === "lg" ? 34 : 26;
+
+  return (
+    <div className="relative flex items-center">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute left-4 font-bold text-[var(--text-muted)]"
+        style={{ fontSize: size === "lg" ? 26 : 22 }}
+      >
+        ฿
+      </span>
+      <input
+        ref={inputRef}
+        id={id}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        autoFocus={autoFocus}
+        required={required}
+        disabled={disabled}
+        value={value}
+        onChange={handleChange}
+        placeholder={placeholder}
+        className="field"
+        style={{ height, fontSize, fontWeight: 700, paddingLeft: size === "lg" ? 40 : 36 }}
+      />
     </div>
   );
 }

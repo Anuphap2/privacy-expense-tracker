@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { getBangkokTodayRangeUtc, settingsRoute } from "./settings";
 
-function createFakeSettingsD1(initialTransactions: Array<{ amount: number; type: "income" | "expense"; transaction_date: string }> = []): D1Database {
+function createFakeSettingsD1(
+  initialTransactions: Array<{
+    user_id?: string;
+    amount: number;
+    type: "income" | "expense";
+    transaction_date: string;
+  }> = []
+): D1Database {
   const settings = new Map<string, string>();
-  const transactions = [...initialTransactions];
+  const transactions = initialTransactions.map((t) => ({ ...t, user_id: t.user_id ?? "owner" }));
 
   const db = {
     prepare(sql: string) {
@@ -15,18 +22,18 @@ function createFakeSettingsD1(initialTransactions: Array<{ amount: number; type:
         },
         async first<T>() {
           if (sql.includes("FROM app_settings")) {
-            const [key] = bindings as [string];
-            const val = settings.get(key);
+            const [userId, key] = bindings as [string, string];
+            const val = settings.get(`${userId}:${key}`);
             return (val !== undefined ? { value: val } : null) as T | null;
           }
           return null;
         },
         async all<T>() {
           if (sql.includes("FROM transactions")) {
-            const [start, end] = bindings as [string, string];
+            const [userId, start, end] = bindings as [string, string, string];
             return {
               results: transactions.filter(
-                (t) => t.transaction_date >= start && t.transaction_date < end
+                (t) => t.user_id === userId && t.transaction_date >= start && t.transaction_date < end
               ) as T[],
             };
           }
@@ -34,13 +41,13 @@ function createFakeSettingsD1(initialTransactions: Array<{ amount: number; type:
         },
         async run() {
           if (sql.startsWith("INSERT INTO app_settings")) {
-            const [key, value] = bindings as [string, string];
-            settings.set(key, value);
+            const [userId, key, value] = bindings as [string, string, string];
+            settings.set(`${userId}:${key}`, value);
             return { meta: { changes: 1 } };
           }
           if (sql.startsWith("DELETE FROM app_settings")) {
-            const [key] = bindings as [string];
-            const deleted = settings.delete(key) ? 1 : 0;
+            const [userId, key] = bindings as [string, string];
+            const deleted = settings.delete(`${userId}:${key}`) ? 1 : 0;
             return { meta: { changes: deleted } };
           }
           return { meta: { changes: 0 } };
@@ -54,7 +61,6 @@ function createFakeSettingsD1(initialTransactions: Array<{ amount: number; type:
 
 describe("settings & daily budget API", () => {
   it("computes Bangkok day range accurately across UTC midnight", () => {
-    // 2026-12-30T18:00:00Z is 2026-12-31 01:00:00+07:00
     const range = getBangkokTodayRangeUtc(new Date("2026-12-30T18:00:00.000Z"));
     expect(range.todayDate).toBe("2026-12-31");
     expect(range.startUtc).toBe("2026-12-30T17:00:00.000Z");
@@ -67,6 +73,7 @@ describe("settings & daily budget API", () => {
     const db = createFakeSettingsD1([
       { amount: 120.5, type: "expense", transaction_date: insideToday },
       { amount: 500, type: "income", transaction_date: insideToday },
+      { user_id: "other-user", amount: 9999, type: "expense", transaction_date: insideToday },
     ]);
     const env = { DB: db } as Env;
 

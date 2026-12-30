@@ -424,6 +424,18 @@ class SyncStore private constructor(context: Context) {
     }
 
     @Synchronized
+    fun getAccountLabel(): String? = prefs.getString(KEY_ACCOUNT_LABEL, null)?.takeIf { it.isNotBlank() }
+
+    @Synchronized
+    fun setAccountLabel(label: String?) {
+        if (label.isNullOrBlank()) {
+            prefs.edit().remove(KEY_ACCOUNT_LABEL).apply()
+        } else {
+            prefs.edit().putString(KEY_ACCOUNT_LABEL, label.trim()).apply()
+        }
+    }
+
+    @Synchronized
     fun saveWidgetSummary(snapshot: WidgetSummarySnapshot) {
         prefs.edit().putString(KEY_WIDGET_SUMMARY, snapshot.toJson().toString()).apply()
     }
@@ -452,6 +464,7 @@ class SyncStore private constructor(context: Context) {
         private const val KEY_LAST_SCAN_MS = "last_scan_ms"
         private const val KEY_WATCH_BASELINE_MS = "watch_baseline_ms"
         private const val KEY_SAVED_SESSION = "saved_session_cookie"
+        private const val KEY_ACCOUNT_LABEL = "account_label"
         private const val KEY_WIDGET_SUMMARY = "widget_summary_snapshot"
 
         private const val MAX_SEEN_FILES = 5_000

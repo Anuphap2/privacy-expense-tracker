@@ -53,6 +53,57 @@ export function formatNumber(amount: number): string {
   return THAI_CURRENCY.format(amount);
 }
 
+export function formatCount(count: number): string {
+  return Math.trunc(count).toLocaleString("en-US");
+}
+
+/** Picks a readable 1-character avatar initial, skipping Thai leading vowels (เ แ โ ใ ไ). */
+export function getAvatarInitial(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "D";
+  const withoutLeadingVowel = trimmed.replace(/^[เแโใไ]+/, "");
+  return (withoutLeadingVowel || trimmed).slice(0, 1).toUpperCase();
+}
+
+/**
+ * Formats an amount string while the user types, inserting commas every 3 integer digits
+ * and limiting to at most one decimal point with 2 decimal digits (e.g. "12500.5" -> "12,500.5").
+ */
+export function formatAmountInput(raw: string): string {
+  const cleaned = raw.replace(/[^\d.]/g, "");
+  if (!cleaned) return "";
+
+  const dotIndex = cleaned.indexOf(".");
+  let intPart = dotIndex >= 0 ? cleaned.slice(0, dotIndex) : cleaned;
+  const decPart = dotIndex >= 0 ? cleaned.slice(dotIndex + 1).replace(/\./g, "").slice(0, 2) : null;
+
+  if (intPart.length > 1) {
+    intPart = intPart.replace(/^0+(?=\d)/, "");
+  }
+  if (!intPart && decPart !== null) {
+    intPart = "0";
+  }
+
+  const intWithCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return decPart !== null ? `${intWithCommas}.${decPart}` : intWithCommas;
+}
+
+/** Formats an existing numeric amount for display inside an editable AmountInput. */
+export function formatNumberInputFromValue(amount: number): string {
+  if (!Number.isFinite(amount)) return "";
+  const rounded = Math.round(amount * 100) / 100;
+  if (Number.isInteger(rounded)) {
+    return rounded.toLocaleString("en-US");
+  }
+  return THAI_CURRENCY.format(rounded);
+}
+
+export function parseAmountInput(formatted: string): number {
+  const normalized = formatted.replace(/,/g, "").trim();
+  if (!normalized) return Number.NaN;
+  return Number.parseFloat(normalized);
+}
+
 export function formatTimeOnly(isoString: string): string {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return "";

@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { CalendarClock } from "lucide-react";
 import { getCategoriesForType, type CreateTransactionInput, type TransactionType } from "../types";
-import { isoToLocalDateTimeInput, localDateTimeInputToIso } from "../lib/format";
-import { CategoryPicker, TypeSwitch } from "./FormParts";
+import { isoToLocalDateTimeInput, localDateTimeInputToIso, parseAmountInput } from "../lib/format";
+import { AmountInput, CategoryPicker, TypeSwitch } from "./FormParts";
 import { Modal } from "./Modal";
 
 interface QuickEntryModalProps {
@@ -41,7 +41,7 @@ export function QuickEntryModal({ open, submitting, onClose, onSubmit }: QuickEn
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const amount = Number.parseFloat(amountText.replace(/,/g, "").trim());
+    const amount = parseAmountInput(amountText);
     if (!Number.isFinite(amount) || amount <= 0) {
       setError("ใส่ยอดเงินที่มากกว่า 0");
       return;
@@ -69,18 +69,14 @@ export function QuickEntryModal({ open, submitting, onClose, onSubmit }: QuickEn
           <label htmlFor="quick-amount" className="label">
             กี่บาท
           </label>
-          <input
+          <AmountInput
             id="quick-amount"
-            type="text"
-            inputMode="decimal"
-            autoFocus
-            autoComplete="off"
             value={amountText}
-            onChange={(event) => setAmountText(event.target.value)}
+            onChange={setAmountText}
             placeholder="0"
+            autoFocus
             disabled={submitting}
-            className="field"
-            style={{ height: 68, fontSize: 36, fontWeight: 700 }}
+            size="lg"
           />
         </div>
 
@@ -112,7 +108,7 @@ export function QuickEntryModal({ open, submitting, onClose, onSubmit }: QuickEn
             className="btn btn-text -ml-2"
           >
             <CalendarClock className="h-[18px] w-[18px]" aria-hidden="true" />
-            ตอนนี้ เปลี่ยนวันเวลา
+            ตอนนี้ · เปลี่ยนวันเวลา
           </button>
         ) : (
           <div>

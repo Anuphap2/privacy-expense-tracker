@@ -1,5 +1,7 @@
 import type {
   AnalyticsResponse,
+  AuthStatusResponse,
+  AuthUser,
   CreateTransactionInput,
   DailyBudgetSnapshot,
   Transaction,
@@ -60,17 +62,60 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-export async function fetchAuthStatus(): Promise<{ authenticated: boolean; configured: boolean }> {
-  return requestJson<{ authenticated: boolean; configured: boolean }>("/api/auth/me", {
+export async function fetchAuthStatus(): Promise<AuthStatusResponse> {
+  return requestJson<AuthStatusResponse>("/api/auth/me", {
     method: "GET",
   });
 }
 
-export async function loginWithPassword(password: string): Promise<void> {
-  await requestJson<{ authenticated: boolean }>("/api/auth/login", {
+export async function loginWithPassword(password: string): Promise<AuthUser> {
+  const res = await requestJson<{ authenticated: boolean; user: AuthUser }>("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({ password }),
   });
+  return res.user;
+}
+
+export async function startGuestSession(): Promise<AuthUser> {
+  const res = await requestJson<{ authenticated: boolean; user: AuthUser }>("/api/auth/guest", {
+    method: "POST",
+  });
+  return res.user;
+}
+
+export async function registerAccount(
+  username: string,
+  password: string,
+  name?: string
+): Promise<AuthUser> {
+  const res = await requestJson<{ authenticated: boolean; user: AuthUser }>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ username, password, name }),
+  });
+  return res.user;
+}
+
+export async function loginWithAccount(username: string, password: string): Promise<AuthUser> {
+  const res = await requestJson<{ authenticated: boolean; user: AuthUser }>(
+    "/api/auth/login-account",
+    {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }
+  );
+  return res.user;
+}
+
+export async function upgradeGuestAccount(
+  username: string,
+  password: string,
+  name?: string
+): Promise<AuthUser> {
+  const res = await requestJson<{ authenticated: boolean; user: AuthUser }>("/api/auth/upgrade", {
+    method: "POST",
+    body: JSON.stringify({ username, password, name }),
+  });
+  return res.user;
 }
 
 export async function logoutSession(): Promise<void> {

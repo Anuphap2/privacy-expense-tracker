@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { Hono } from "hono";
+import type { AppBindings } from "./auth";
 import {
   extractCounterpartyKey,
   isLikelyDuplicateSlipNote,
@@ -7,6 +9,7 @@ import {
 
 interface StoredRow {
   id: string;
+  user_id: string;
   amount: number;
   type: "income" | "expense";
   category: string;
@@ -18,8 +21,8 @@ interface StoredRow {
   category_confirmed: number;
 }
 
-function createFakeD1(initialRows: StoredRow[] = []): D1Database {
-  const rows = [...initialRows];
+function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?: string }> = []): D1Database {
+  const rows: StoredRow[] = initialRows.map((r) => ({ ...r, user_id: r.user_id ?? "owner" }));
 
   const db = {
     prepare(sql: string) {
@@ -30,19 +33,20 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
           return stmt;
         },
         async first<T>() {
-          if (sql.includes("WHERE slip_hash = ?")) {
-            const [hash] = bindings as [string];
-            return (rows.find((r) => r.slip_hash === hash) as T | undefined) ?? null;
+          if (sql.includes("WHERE user_id = ? AND slip_hash = ?")) {
+            const [userId, hash] = bindings as [string, string];
+            return (rows.find((r) => r.user_id === userId && r.slip_hash === hash) as T | undefined) ?? null;
           }
-          if (sql.includes("WHERE id = ?")) {
-            const [id] = bindings as [string];
-            return (rows.find((r) => r.id === id) as T | undefined) ?? null;
+          if (sql.includes("WHERE id = ? AND user_id = ?")) {
+            const [id, userId] = bindings as [string, string];
+            return (rows.find((r) => r.id === id && r.user_id === userId) as T | undefined) ?? null;
           }
           return null;
         },
         async all<T>() {
           if (sql.includes("COALESCE(source, 'slip') = 'slip'")) {
-            const [type, amount, start, end, createdBefore] = bindings as [
+            const [userId, type, amount, start, end, createdBefore] = bindings as [
+              string,
               string,
               number,
               string,
@@ -51,6 +55,7 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
             ];
             const results = rows.filter(
               (r) =>
+                r.user_id === userId &&
                 r.slip_hash !== null &&
                 (r.source ?? "slip") === "slip" &&
                 r.type === type &&
@@ -61,8 +66,9 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
             );
             return { results: results as T[] };
           }
-          if (sql.includes("WHERE slip_hash IS NOT NULL")) {
-            const [otherSource, type, amount, start, end] = bindings as [
+          if (sql.includes("AND slip_hash IS NOT NULL")) {
+            const [userId, otherSource, type, amount, start, end] = bindings as [
+              string,
               string,
               string,
               number,
@@ -71,6 +77,7 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
             ];
             const results = rows.filter(
               (r) =>
+                r.user_id === userId &&
                 r.slip_hash !== null &&
                 r.source === otherSource &&
                 r.type === type &&
@@ -80,10 +87,10 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
             );
             return { results: results as T[] };
           }
-          if (sql.includes("WHERE transaction_date >= ? AND transaction_date < ?")) {
-            const [start, end] = bindings as [string, string];
+          if (sql.includes("WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?")) {
+            const [userId, start, end] = bindings as [string, string, string];
             const results = rows.filter(
-              (r) => r.transaction_date >= start && r.transaction_date < end
+              (r) => r.user_id === userId && r.transaction_date >= start && r.transaction_date < end
             );
             return { results: results as T[] };
           }
@@ -93,6 +100,7 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
           if (sql.startsWith("INSERT INTO transactions")) {
             const [
               id,
+              user_id,
               amount,
               type,
               category,
@@ -103,6 +111,7 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
               category_confirmed,
             ] = bindings as [
               string,
+              string,
               number,
               "income" | "expense",
               string,
@@ -112,11 +121,12 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
               string,
               number,
             ];
-            if (slip_hash && rows.some((r) => r.slip_hash === slip_hash)) {
-              throw new Error("UNIQUE constraint failed: transactions.slip_hash");
+            if (slip_hash && rows.some((r) => r.user_id === user_id && r.slip_hash === slip_hash)) {
+              throw new Error("UNIQUE constraint failed: transactions.user_id, transactions.slip_hash");
             }
             rows.push({
               id,
+              user_id,
               amount,
               type,
               category,
@@ -129,9 +139,9 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
             });
             return { meta: { changes: 1 } };
           }
-          if (sql.startsWith("UPDATE transactions SET note = ?, category = ? WHERE id = ?")) {
-            const [note, category, id] = bindings as [string | null, string, string];
-            const row = rows.find((r) => r.id === id);
+          if (sql.startsWith("UPDATE transactions SET note = ?, category = ? WHERE id = ? AND user_id = ?")) {
+            const [note, category, id, userId] = bindings as [string | null, string, string, string];
+            const row = rows.find((r) => r.id === id && r.user_id === userId);
             if (row) {
               row.note = note;
               row.category = category;
@@ -139,10 +149,45 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
             }
             return { meta: { changes: 0 } };
           }
-          if (sql === "DELETE FROM transactions") {
-            const count = rows.length;
-            rows.length = 0;
-            return { meta: { changes: count } };
+          if (sql.startsWith("UPDATE transactions")) {
+            const [amount, type, category, note, date, confirmed, id, userId] = bindings as [
+              number,
+              "income" | "expense",
+              string,
+              string | null,
+              string,
+              number,
+              string,
+              string,
+            ];
+            const row = rows.find((r) => r.id === id && r.user_id === userId);
+            if (row) {
+              row.amount = amount;
+              row.type = type;
+              row.category = category;
+              row.note = note;
+              row.transaction_date = date;
+              row.category_confirmed = confirmed;
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
+          if (sql === "DELETE FROM transactions WHERE user_id = ?") {
+            const [userId] = bindings as [string];
+            const before = rows.length;
+            for (let i = rows.length - 1; i >= 0; i -= 1) {
+              if (rows[i].user_id === userId) rows.splice(i, 1);
+            }
+            return { meta: { changes: before - rows.length } };
+          }
+          if (sql === "DELETE FROM transactions WHERE id = ? AND user_id = ?") {
+            const [id, userId] = bindings as [string, string];
+            const idx = rows.findIndex((r) => r.id === id && r.user_id === userId);
+            if (idx >= 0) {
+              rows.splice(idx, 1);
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
           }
           return { meta: { changes: 0 } };
         },
@@ -152,6 +197,17 @@ function createFakeD1(initialRows: StoredRow[] = []): D1Database {
   };
 
   return db as unknown as D1Database;
+}
+
+function createMountedApp() {
+  const app = new Hono<AppBindings>();
+  app.use("*", async (c, next) => {
+    const uid = c.req.header("x-test-user") ?? "owner";
+    c.set("userId", uid);
+    await next();
+  });
+  app.route("/", transactionsRoute);
+  return app;
 }
 
 describe("semantic slip deduplication", () => {
@@ -272,6 +328,7 @@ describe("semantic slip deduplication", () => {
   it("skips an old slip that is imported again with a different hash, but keeps rapid repeat transfers", async () => {
     const savedSlip = (createdAt: string): StoredRow => ({
       id: "old-slip",
+      user_id: "owner",
       amount: 85,
       type: "expense",
       category: "อาหาร",
@@ -358,6 +415,96 @@ describe("semantic slip deduplication", () => {
   });
 });
 
+describe("multi-user data isolation", () => {
+  it("isolates reads, updates, deletes, delete-all, and slip_hash uniqueness across users", async () => {
+    const db = createFakeD1();
+    const env = { DB: db } as Env;
+    const app = createMountedApp();
+    const sharedHash = "9".repeat(64);
+
+    // User A creates a transaction with a slip hash
+    const createA = await app.request(
+      "/",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-test-user": "user-a" },
+        body: JSON.stringify({
+          amount: 500,
+          type: "expense",
+          category: "อาหาร",
+          note: "ข้าวของ A",
+          slip_hash: sharedHash,
+          transaction_date: "2026-12-30T10:00:00.000Z",
+        }),
+      },
+      env
+    );
+    expect(createA.status).toBe(201);
+    const txA = ((await createA.json()) as { transaction: StoredRow }).transaction;
+
+    // User B sees 0 transactions initially
+    const listB0 = await app.request(
+      "/?month=2026-12",
+      { method: "GET", headers: { "x-test-user": "user-b" } },
+      env
+    );
+    expect(((await listB0.json()) as { transactions: StoredRow[] }).transactions).toHaveLength(0);
+
+    // User B can upload the same slip hash without colliding with User A
+    const createB = await app.request(
+      "/",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-test-user": "user-b" },
+        body: JSON.stringify({
+          amount: 500,
+          type: "expense",
+          category: "อาหาร",
+          note: "ข้าวของ B",
+          slip_hash: sharedHash,
+          transaction_date: "2026-12-30T10:00:00.000Z",
+        }),
+      },
+      env
+    );
+    expect(createB.status).toBe(201);
+
+    // User B cannot update or delete User A's transaction
+    const editCross = await app.request(
+      `/${txA.id}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "x-test-user": "user-b" },
+        body: JSON.stringify({ amount: 999 }),
+      },
+      env
+    );
+    expect(editCross.status).toBe(404);
+
+    const deleteCross = await app.request(
+      `/${txA.id}`,
+      { method: "DELETE", headers: { "x-test-user": "user-b" } },
+      env
+    );
+    expect(deleteCross.status).toBe(404);
+
+    // User B delete-all only deletes User B's rows, leaving User A untouched
+    const deleteAllB = await app.request(
+      "/?confirm=all",
+      { method: "DELETE", headers: { "x-test-user": "user-b" } },
+      env
+    );
+    expect(await deleteAllB.json()).toEqual({ deleted: true, count: 1 });
+
+    const listA = await app.request(
+      "/?month=2026-12",
+      { method: "GET", headers: { "x-test-user": "user-a" } },
+      env
+    );
+    expect(((await listA.json()) as { transactions: StoredRow[] }).transactions).toHaveLength(1);
+  });
+});
+
 describe("DELETE /api/transactions (delete all)", () => {
   it("requires ?confirm=all and deletes all rows when confirmed", async () => {
     const db = createFakeD1([
@@ -412,7 +559,7 @@ describe("GET /api/transactions/analytics", () => {
         note: "เงินเดือน",
         slip_hash: null,
         source: null,
-        transaction_date: "2026-01-15T05:00:00.000Z", // 2026-01-15 12:00+07
+        transaction_date: "2026-01-15T05:00:00.000Z",
         created_at: "2026-01-15T05:00:00.000Z",
         category_confirmed: 1,
       },
@@ -424,7 +571,7 @@ describe("GET /api/transactions/analytics", () => {
         note: "ข้าวเที่ยง",
         slip_hash: null,
         source: null,
-        transaction_date: "2026-12-30T05:00:00.000Z", // 2026-12-30 12:00+07
+        transaction_date: "2026-12-30T05:00:00.000Z",
         created_at: "2026-12-30T05:00:00.000Z",
         category_confirmed: 1,
       },
@@ -436,7 +583,7 @@ describe("GET /api/transactions/analytics", () => {
         note: "กาแฟ",
         slip_hash: null,
         source: null,
-        transaction_date: "2026-12-30T10:00:00.000Z", // 2026-12-30 17:00+07
+        transaction_date: "2026-12-30T10:00:00.000Z",
         created_at: "2026-12-30T10:00:00.000Z",
         category_confirmed: 1,
       },

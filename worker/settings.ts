@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { AppBindings } from "./transactions";
+import type { AppBindings } from "./auth";
 
 const DAILY_BUDGET_KEY = "daily_budget";
 
@@ -36,10 +36,10 @@ function parseDailyBudget(raw: unknown): number | null | "invalid" {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-async function buildDailyBudgetSnapshot(db: D1Database) {
+async function buildDailyBudgetSnapshot(db: D1Database, userId: string) {
   const settingRow = await db
-    .prepare(`SELECT value FROM app_settings WHERE key = ? LIMIT 1`)
-    .bind(DAILY_BUDGET_KEY)
+    .prepare(`SELECT value FROM app_settings WHERE user_id = ? AND key = ? LIMIT 1`)
+    .bind(userId, DAILY_BUDGET_KEY)
     .first<{ value: string }>();
 
   let dailyBudget: number | null = null;
@@ -64,9 +64,9 @@ async function buildDailyBudgetSnapshot(db: D1Database) {
   const { results } = await db
     .prepare(
       `SELECT amount, type, transaction_date FROM transactions
-       WHERE transaction_date >= ? AND transaction_date < ?`
+       WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?`
     )
-    .bind(monthStartUtc, monthEndUtc)
+    .bind(userId, monthStartUtc, monthEndUtc)
     .all<{ amount: number; type: "income" | "expense"; transaction_date: string }>();
 
   let todayExpense = 0;
@@ -114,11 +114,13 @@ async function buildDailyBudgetSnapshot(db: D1Database) {
 export const settingsRoute = new Hono<AppBindings>();
 
 settingsRoute.get("/", async (c) => {
-  const snapshot = await buildDailyBudgetSnapshot(c.env.DB);
+  const userId = c.get("userId") || "owner";
+  const snapshot = await buildDailyBudgetSnapshot(c.env.DB, userId);
   return c.json(snapshot);
 });
 
 settingsRoute.put("/", async (c) => {
+  const userId = c.get("userId") || "owner";
   let body: Record<string, unknown>;
   try {
     body = await c.req.json<Record<string, unknown>>();
@@ -132,20 +134,20 @@ settingsRoute.put("/", async (c) => {
   }
 
   if (dailyBudget === null) {
-    await c.env.DB.prepare(`DELETE FROM app_settings WHERE key = ?`)
-      .bind(DAILY_BUDGET_KEY)
+    await c.env.DB.prepare(`DELETE FROM app_settings WHERE user_id = ? AND key = ?`)
+      .bind(userId, DAILY_BUDGET_KEY)
       .run();
   } else {
     await c.env.DB.prepare(
-      `INSERT INTO app_settings (key, value, updated_at)
-       VALUES (?, ?, datetime('now'))
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
+      `INSERT INTO app_settings (user_id, key, value, updated_at)
+       VALUES (?, ?, ?, datetime('now'))
+       ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
     )
-      .bind(DAILY_BUDGET_KEY, String(dailyBudget))
+      .bind(userId, DAILY_BUDGET_KEY, String(dailyBudget))
       .run();
   }
 
   console.log(JSON.stringify({ event: "daily_budget_updated", dailyBudget }));
-  const snapshot = await buildDailyBudgetSnapshot(c.env.DB);
+  const snapshot = await buildDailyBudgetSnapshot(c.env.DB, userId);
   return c.json(snapshot);
 });

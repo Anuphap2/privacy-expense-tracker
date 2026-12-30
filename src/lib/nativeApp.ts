@@ -11,6 +11,8 @@ interface DogSearchAppBridge {
   notifyDataChanged?: () => void;
   /** Tells the app that this page draws the bottom bar itself, so the native one can hide. */
   webNavReady?: () => void;
+  /** Opens Google OAuth in the external browser so Google does not block embedded WebView sign-in. */
+  openExternalAuth?: (url: string) => void;
 }
 
 declare global {

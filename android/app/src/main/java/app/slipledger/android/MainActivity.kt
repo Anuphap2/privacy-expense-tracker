@@ -99,6 +99,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.NumberFormat
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -135,7 +137,8 @@ class MainActivity : ComponentActivity() {
             scanProgress = null,
             lastScanMs = 0L,
             signInRequired = false,
-            pendingUploads = 0
+            pendingUploads = 0,
+            accountLabel = null
         )
     )
 
@@ -159,6 +162,13 @@ class MainActivity : ComponentActivity() {
         onWebNavReady = {
             navigationSeenOnThisPage = true
             setWebNavigation(true)
+        },
+        onOpenExternalAuth = { url ->
+            val baseUrl = store.getApiBaseUrl()
+            if (url.startsWith(baseUrl)) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    .onFailure { showToast("เปิดเบราว์เซอร์เพื่อเข้าสู่ระบบไม่ได้") }
+            }
         }
     )
 
@@ -222,7 +232,10 @@ class MainActivity : ComponentActivity() {
         ensurePostNotificationPermission()
         observeManualScanWork()
         // Not again after a rotation, when Android hands over the same share once more
-        if (savedInstanceState == null) handleIncomingShareIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingAuthCallback(intent)
+            handleIncomingShareIntent(intent)
+        }
 
         setContent {
             SlipLedgerTheme(darkTheme = uiState.darkTheme) {
@@ -257,6 +270,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleIncomingAuthCallback(intent)
         handleIncomingShareIntent(intent)
     }
 
@@ -567,7 +581,7 @@ class MainActivity : ComponentActivity() {
                         WidgetUpdater.refreshAllAsync(this@MainActivity)
                         showToast(
                             if (result.count > 0) {
-                                "ลบข้อมูลทั้งหมดแล้ว ${result.count} รายการ"
+                                "ลบข้อมูลทั้งหมดแล้ว ${formatCount(result.count)} รายการ"
                             } else {
                                 "ไม่มีรายการให้ลบ"
                             }
@@ -625,15 +639,53 @@ class MainActivity : ComponentActivity() {
         SlipLedgerApi.syncSessionFromWebView(store)
         refreshUiState()
         WidgetUpdater.refreshAllAsync(this)
-        if (store.getPendingUploads().isEmpty()) return
         lifecycleScope.launch(Dispatchers.IO) {
-            val created = TransactionUploader.flushPending(applicationContext, store)
+            SlipLedgerApi.fetchAccountLabel(store)
+            val created = if (store.getPendingUploads().isNotEmpty()) {
+                TransactionUploader.flushPending(applicationContext, store)
+            } else {
+                0
+            }
             withContext(Dispatchers.Main) {
                 refreshUiState()
                 if (created > 0) {
                     lastWebSyncMs = store.getLastSyncTimestampMs()
                     webRefreshToken++
-                    showToast("บันทึกรายการที่ค้างไว้แล้ว $created รายการ")
+                    showToast("บันทึกรายการที่ค้างไว้แล้ว ${formatCount(created)} รายการ")
+                }
+            }
+        }
+    }
+
+    private fun handleIncomingAuthCallback(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "dogsearch" || data.host != "auth-callback") return
+
+        val oauthError = data.getQueryParameter("error")
+        if (!oauthError.isNullOrBlank()) {
+            showToast("เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองใหม่อีกครั้ง")
+            return
+        }
+        val code = data.getQueryParameter("code")?.takeIf { it.isNotBlank() } ?: return
+        intent.data = null
+
+        showToast("กำลังเชื่อมต่อบัญชี Google")
+        lifecycleScope.launch(Dispatchers.IO) {
+            val sessionCookie = SlipLedgerApi.exchangeAndroidAuthCode(store, code)
+            withContext(Dispatchers.Main) {
+                if (sessionCookie != null) {
+                    val baseUrl = store.getApiBaseUrl()
+                    val cookieManager = CookieManager.getInstance()
+                    cookieManager.setCookie(baseUrl, "$sessionCookie; Path=/; Secure; SameSite=Lax")
+                    cookieManager.flush()
+                    selectedTab = 0
+                    webReloadToken++
+                    refreshUiState()
+                    WidgetUpdater.refreshAllAsync(this@MainActivity)
+                    showToast("เข้าสู่ระบบด้วย Google แล้ว")
+                    handleWebSignedIn()
+                } else {
+                    showToast("ลิงก์เข้าสู่ระบบหมดอายุ ลองใหม่อีกครั้ง")
                 }
             }
         }
@@ -650,7 +702,8 @@ class MainActivity : ComponentActivity() {
             syncLogs = store.getSyncLogs(),
             lastScanMs = store.getLastScanTimestampMs(),
             signInRequired = !SlipLedgerApi.hasSession(store),
-            pendingUploads = store.getPendingUploads().size
+            pendingUploads = store.getPendingUploads().size,
+            accountLabel = store.getAccountLabel()
         )
     }
 
@@ -865,6 +918,9 @@ class MainActivity : ComponentActivity() {
         }
         showToast("กดค้างที่หน้าจอโฮม เลือกวิดเจ็ต แล้วหา DogSearch $label")
     }
+
+    private fun formatCount(count: Int): String =
+        NumberFormat.getIntegerInstance(Locale.US).format(count)
 
     private fun showToast(message: String) {
         toastMessage = message

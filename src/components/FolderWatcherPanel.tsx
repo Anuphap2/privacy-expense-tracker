@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   CalendarClock,
   ChevronLeft,
@@ -10,8 +10,11 @@ import {
   Play,
   RefreshCw,
   Trash2,
+  UserRoundCheck,
 } from "lucide-react";
+import { upgradeGuestAccount } from "../lib/api";
 import type { ThemeMode } from "../lib/theme";
+import type { AuthUser } from "../types";
 import {
   createFolderObserver,
   listImageEntriesFast,
@@ -37,6 +40,7 @@ import {
 import {
   formatMonthLabel,
   formatShortMonthLabel,
+  getAvatarInitial,
   getCurrentMonthValue,
   shiftMonthValue,
 } from "../lib/format";
@@ -60,6 +64,8 @@ export interface PendingPermissionFolder {
 interface FolderWatcherModalProps {
   open: boolean;
   onClose: () => void;
+  user: AuthUser | null;
+  onUserUpdated: (user: AuthUser) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onDeleteAllTransactions: () => Promise<void>;
@@ -78,6 +84,8 @@ interface FolderWatcherModalProps {
 export function FolderWatcherPanel({
   open,
   onClose,
+  user,
+  onUserUpdated,
   theme,
   onToggleTheme,
   onDeleteAllTransactions,
@@ -101,12 +109,41 @@ export function FolderWatcherPanel({
   const [importMode, setImportMode] = useState<FolderImportMode>("sinceMonth");
   const [sinceMonth, setSinceMonth] = useState<string>(() => getCurrentMonthValue());
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [upgradeUsername, setUpgradeUsername] = useState("");
+  const [upgradePassword, setUpgradePassword] = useState("");
+  const [upgrading, setUpgrading] = useState(false);
+  const [upgradeError, setUpgradeError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       setConfirmDeleteAll(false);
+      setUpgradeOpen(false);
+      setUpgradeError(null);
     }
   }, [open]);
+
+  async function handleUpgradeSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!upgradeUsername.trim() || !upgradePassword) {
+      setUpgradeError("ใส่ชื่อผู้ใช้และรหัสผ่านให้ครบนะ");
+      return;
+    }
+    setUpgrading(true);
+    setUpgradeError(null);
+    try {
+      const updated = await upgradeGuestAccount(upgradeUsername.trim(), upgradePassword);
+      onUserUpdated(updated);
+      setUpgradeOpen(false);
+      setUpgradeUsername("");
+      setUpgradePassword("");
+      onNotify("success", `ตั้งชื่อผู้ใช้ @${updated.username} แล้ว`, "ใช้ชื่อนี้ล็อกอินบนเครื่องอื่นได้เลย");
+    } catch (err) {
+      setUpgradeError(err instanceof Error ? err.message : "บันทึกบัญชีไม่สำเร็จ");
+    } finally {
+      setUpgrading(false);
+    }
+  }
 
   const currentMonth = getCurrentMonthValue();
   const prevMonth = shiftMonthValue(currentMonth, -1);
@@ -526,6 +563,103 @@ export function FolderWatcherPanel({
   return (
     <Modal open={open} title="ตั้งค่า" onClose={onClose}>
       <div className="space-y-6">
+        {user && (
+          <section className="rounded-2xl bg-[var(--bg-subtle)] p-4">
+            <div className="flex items-center gap-3">
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name}
+                  referrerPolicy="no-referrer"
+                  className="h-11 w-11 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[16px] font-bold text-white">
+                  {getAvatarInitial(user.name)}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[15px] font-semibold">{user.name}</p>
+                <p className="truncate text-[13px] text-[var(--text-muted)]">
+                  {user.email
+                    ? user.email
+                    : user.username
+                      ? `@${user.username}`
+                      : user.provider === "guest"
+                        ? "สมุดบัญชีเฉพาะเครื่องนี้"
+                        : "เจ้าของบัญชี (PIN)"}
+                </p>
+              </div>
+            </div>
+
+            {user.provider === "guest" && !upgradeOpen && (
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="btn btn-surface mt-3 w-full"
+              >
+                <UserRoundCheck className="h-[18px] w-[18px]" aria-hidden="true" />
+                ตั้งชื่อผู้ใช้เพื่อเปิดดูเครื่องอื่น
+              </button>
+            )}
+
+            {user.provider === "guest" && upgradeOpen && (
+              <form onSubmit={handleUpgradeSubmit} className="mt-3 space-y-3 border-t border-[var(--border-hairline)] pt-3">
+                <p className="text-[13px] text-[var(--text-muted)]">
+                  รายการที่จดไว้ทั้งหมดจะอยู่ครบ และนำไปล็อกอินบนมือถือหรือคอมเครื่องอื่นได้
+                </p>
+                <div>
+                  <label htmlFor="upgrade-username" className="label">
+                    ชื่อผู้ใช้ (a-z, 0-9)
+                  </label>
+                  <input
+                    id="upgrade-username"
+                    type="text"
+                    required
+                    disabled={upgrading}
+                    value={upgradeUsername}
+                    onChange={(event) => setUpgradeUsername(event.target.value)}
+                    placeholder="เช่น somchai"
+                    className="field bg-[var(--bg-surface)]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="upgrade-password" className="label">
+                    รหัสผ่าน (อย่างน้อย 4 ตัว)
+                  </label>
+                  <input
+                    id="upgrade-password"
+                    type="password"
+                    required
+                    disabled={upgrading}
+                    value={upgradePassword}
+                    onChange={(event) => setUpgradePassword(event.target.value)}
+                    className="field bg-[var(--bg-surface)]"
+                  />
+                </div>
+                {upgradeError && (
+                  <p role="alert" className="form-error">
+                    {upgradeError}
+                  </p>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={upgrading}
+                    onClick={() => setUpgradeOpen(false)}
+                    className="btn btn-surface"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button type="submit" disabled={upgrading} className="btn btn-primary">
+                    {upgrading ? "กำลังบันทึก" : "บันทึกบัญชี"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
+
         <section className="divide-y divide-[var(--border-hairline)]">
           <div className="flex min-h-14 items-center justify-between gap-3 py-2">
             <p className="text-[15px] font-medium">สีหน้าจอ</p>

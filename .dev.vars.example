@@ -1,6 +1,10 @@
-# Local development secrets for Wrangler / Cloudflare Vite plugin
-# Copy to .dev.vars for local dev. In production, set via:
-#   npx wrangler secret put APP_PASSWORD
-#   npx wrangler secret put JWT_SECRET
-APP_PASSWORD=change-me-pin-or-password
-JWT_SECRET=replace-with-random-32-plus-byte-secret
+# Copy to .dev.vars for local development (never commit .dev.vars)
+APP_PASSWORD=local-dev-pin
+JWT_SECRET=replace-with-a-long-random-secret-at-least-32-chars
+
+# Optional: Enable "Sign in with Google" (configure in Google Cloud Console)
+# Authorized redirect URI: https://<your-worker-domain>/api/auth/google/callback
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# Optional: Automatically claim legacy single-user ('owner') transactions when this Google email signs in
+# OWNER_EMAIL=

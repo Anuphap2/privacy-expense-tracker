@@ -10,6 +10,7 @@ import {
   type TransactionType,
 } from "../types";
 import {
+  formatCount,
   formatDayGroupLabel,
   formatNumber,
   formatTimeOnly,
@@ -150,7 +151,7 @@ export function TransactionList({
       let group = byDay.get(key);
       if (!group) {
         group = {
-          label: sortedByAmount ? `${filtered.length} รายการ` : formatDayGroupLabel(dayKey),
+          label: sortedByAmount ? `${formatCount(filtered.length)} รายการ` : formatDayGroupLabel(dayKey),
           spent: 0,
           received: 0,
           rows: [],
@@ -259,7 +260,7 @@ export function TransactionList({
           </p>
           {transactions.length > 0 && (
             <button type="button" onClick={clearEverything} className="btn btn-quiet mt-4">
-              ดูทั้งหมด {transactions.length} รายการ
+              ดูทั้งหมด {formatCount(transactions.length)} รายการ
             </button>
           )}
         </div>
@@ -267,14 +268,16 @@ export function TransactionList({
         groups.map((group) => (
           <section key={group.key} className="day-group pb-2">
             <div
-              className="sticky z-10 flex items-baseline justify-between gap-3 bg-[var(--bg-surface)] px-4 py-2 lg:px-5"
+              className="sticky z-10 flex items-baseline justify-between gap-3 border-b border-[var(--border-hairline)]/60 bg-[var(--bg-surface)] px-4 py-2 lg:px-5"
               style={{ top: stickyTop }}
             >
-              <h3 className="text-[15px] font-semibold">{group.label}</h3>
-              <p className="text-[13px] text-[var(--text-muted)]">
-                {group.received > 0 && `รับ ${formatNumber(group.received)}`}
-                {group.received > 0 && group.spent > 0 && "  "}
-                {group.spent > 0 && `จ่าย ${formatNumber(group.spent)}`}
+              <h3 className="text-[14px] font-semibold text-[var(--text-ink)]">{group.label}</h3>
+              <p className="flex items-center gap-2 text-[13px] font-medium text-[var(--text-muted)]">
+                {group.received > 0 && (
+                  <span className="text-[var(--income)]">+{formatNumber(group.received)}</span>
+                )}
+                {group.received > 0 && group.spent > 0 && <span aria-hidden="true">·</span>}
+                {group.spent > 0 && <span>-{formatNumber(group.spent)}</span>}
               </p>
             </div>
             <ul>
@@ -356,7 +359,7 @@ export function TransactionList({
               ล้างตัวกรอง
             </button>
             <button type="button" onClick={() => setFilterOpen(false)} className="btn btn-primary">
-              ดู {filtered.length} รายการ
+              ดู {formatCount(filtered.length)} รายการ
             </button>
           </div>
         </div>

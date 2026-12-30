@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -95,6 +96,7 @@ data class AutoSyncUiState(
     val lastScanMs: Long,
     val signInRequired: Boolean,
     val pendingUploads: Int,
+    val accountLabel: String? = null,
     val isDeletingAll: Boolean = false
 ) {
     val readsBankAlerts: Boolean get() = notificationPermissionGranted && notificationEnabled
@@ -108,9 +110,13 @@ private fun formatTime(timestampMs: Long): String =
 
 private fun formatAmount(amount: Double): String =
     NumberFormat.getNumberInstance(Locale.US).apply {
+        isGroupingUsed = true
         minimumFractionDigits = 2
         maximumFractionDigits = 2
     }.format(amount)
+
+private fun formatCount(count: Int): String =
+    NumberFormat.getIntegerInstance(Locale.US).format(count)
 
 private val GroupShape = RoundedCornerShape(20.dp)
 private val ControlShape = RoundedCornerShape(14.dp)
@@ -208,6 +214,14 @@ fun AutoSyncScreen(
             item {
                 SettingsGroup(title = "บัญชี") {
                     if (!state.signInRequired) {
+                        if (!state.accountLabel.isNullOrBlank()) {
+                            SettingRow(
+                                icon = Icons.Outlined.AccountCircle,
+                                title = state.accountLabel,
+                                detail = "สมุดบัญชีที่กำลังซิงก์อยู่"
+                            )
+                            GroupDivider()
+                        }
                         ActionRow(
                             icon = Icons.AutoMirrored.Outlined.Logout,
                             label = "ออกจากระบบ",
@@ -294,7 +308,7 @@ private fun StatusPanel(state: AutoSyncUiState, onSignIn: () -> Unit) {
         state.signInRequired -> {
             title = "เข้าสู่ระบบก่อน"
             detail = if (state.pendingUploads > 0) {
-                "มี ${state.pendingUploads} รายการรออยู่ เข้าแล้วจะจดให้ทันที"
+                "มี ${formatCount(state.pendingUploads)} รายการรออยู่ เข้าแล้วจะจดให้ทันที"
             } else {
                 "แล้วจะจดจากสลิปและแจ้งเตือนธนาคารให้เอง"
             }
@@ -306,7 +320,7 @@ private fun StatusPanel(state: AutoSyncUiState, onSignIn: () -> Unit) {
         else -> {
             title = "กำลังจดให้อัตโนมัติ"
             detail = when {
-                state.pendingUploads > 0 -> "รอส่งอีก ${state.pendingUploads} รายการเมื่อต่อเน็ตได้"
+                state.pendingUploads > 0 -> "รอส่งอีก ${formatCount(state.pendingUploads)} รายการเมื่อต่อเน็ตได้"
                 state.readsBankAlerts && watchesFolders -> "จากแจ้งเตือนธนาคารและสลิปใหม่"
                 watchesFolders -> "จากสลิปใหม่ในโฟลเดอร์"
                 else -> "จากแจ้งเตือนธนาคาร"

@@ -9,8 +9,13 @@ import {
   type UpdateTransactionInput,
 } from "../types";
 import { normalizeRecipientKey, rememberRecipientCategory } from "../lib/categoryMemory";
-import { isoToLocalDateTimeInput, localDateTimeInputToIso } from "../lib/format";
-import { CategoryPicker, TypeSwitch } from "./FormParts";
+import {
+  formatNumberInputFromValue,
+  isoToLocalDateTimeInput,
+  localDateTimeInputToIso,
+  parseAmountInput,
+} from "../lib/format";
+import { AmountInput, CategoryPicker, TypeSwitch } from "./FormParts";
 import { Modal } from "./Modal";
 
 interface TransactionDetailModalProps {
@@ -42,7 +47,7 @@ export function TransactionDetailModal({
   useEffect(() => {
     if (!transaction) return;
     setType(transaction.type);
-    setAmountText(String(transaction.amount));
+    setAmountText(formatNumberInputFromValue(transaction.amount));
     setCategory(transaction.category);
     setCategoryPicked(!isUncategorizedExpense(transaction));
     setNote(transaction.note ?? "");
@@ -65,7 +70,7 @@ export function TransactionDetailModal({
     event.preventDefault();
     if (!transaction) return;
 
-    const parsedAmount = Number.parseFloat(amountText.replace(/,/g, "").trim());
+    const parsedAmount = parseAmountInput(amountText);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setError("ใส่ยอดเงินที่มากกว่า 0");
       return;
@@ -97,15 +102,12 @@ export function TransactionDetailModal({
             <label htmlFor="detail-amount" className="label">
               กี่บาท
             </label>
-            <input
+            <AmountInput
               id="detail-amount"
-              type="text"
-              inputMode="decimal"
-              required
               value={amountText}
-              onChange={(event) => setAmountText(event.target.value)}
-              className="field"
-              style={{ height: 60, fontSize: 28, fontWeight: 700 }}
+              onChange={setAmountText}
+              required
+              disabled={saving || deleting}
             />
           </div>
 

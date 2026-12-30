@@ -226,6 +226,15 @@
   .btn-quiet:hover:not(:disabled) {
     background: var(--border-hairline);
   }
+  .btn-surface {
+    min-height: 48px;
+    border: 1px solid var(--border-hairline);
+    background: var(--bg-surface);
+    color: var(--text-ink);
+  }
+  .btn-surface:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
   .btn-text {
     padding: 0 8px;
     color: var(--accent-text);
@@ -351,7 +360,8 @@
   }
 
   .panel {
-    border-radius: 16px;
+    border-radius: 20px;
+    border: 1px solid var(--border-hairline);
     background: var(--bg-surface);
   }
 

@@ -6,9 +6,14 @@ import {
   type TransactionType,
 } from "../types";
 import { lookupRememberedCategory, rememberRecipientCategory } from "../lib/categoryMemory";
-import { isoToLocalDateTimeInput, localDateTimeInputToIso } from "../lib/format";
+import {
+  formatNumberInputFromValue,
+  isoToLocalDateTimeInput,
+  localDateTimeInputToIso,
+  parseAmountInput,
+} from "../lib/format";
 import { buildAutoTransactionNote, inferCategoryFromSlip } from "../lib/slipParser";
-import { CategoryPicker, TypeSwitch } from "./FormParts";
+import { AmountInput, CategoryPicker, TypeSwitch } from "./FormParts";
 
 export interface QueuedSlipItem {
   queueId: string;
@@ -48,7 +53,9 @@ export function VerificationForm({
 
   useEffect(() => {
     setType("expense");
-    setAmountText(activeSlip.parsed.amount !== null ? String(activeSlip.parsed.amount) : "");
+    setAmountText(
+      activeSlip.parsed.amount !== null ? formatNumberInputFromValue(activeSlip.parsed.amount) : ""
+    );
     const builtNote =
       buildAutoTransactionNote(
         activeSlip.parsed.recipientName,
@@ -81,7 +88,7 @@ export function VerificationForm({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const numericAmount = Number.parseFloat(amountText.replace(/,/g, "").trim());
+    const numericAmount = parseAmountInput(amountText);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       setValidationError("ใส่ยอดเงินที่มากกว่า 0");
       return;
@@ -150,17 +157,13 @@ export function VerificationForm({
             <label htmlFor="tx-amount" className="label">
               กี่บาท
             </label>
-            <input
+            <AmountInput
               id="tx-amount"
-              type="text"
-              inputMode="decimal"
-              required
               value={amountText}
-              onChange={(event) => setAmountText(event.target.value)}
+              onChange={setAmountText}
               placeholder="0"
+              required
               disabled={submitting}
-              className="field"
-              style={{ height: 56, fontSize: 24, fontWeight: 700 }}
             />
           </div>
           <div>

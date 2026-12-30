@@ -166,7 +166,67 @@ object SlipLedgerApi {
             runCatching { client.newCall(request).execute().close() }
         }
         store.clearSessionCookie()
+        store.setAccountLabel(null)
         rejectedSession = null
+    }
+
+    /** Exchanges a 5-minute single-use OAuth handoff code from dogsearch://auth-callback for a session cookie. */
+    fun exchangeAndroidAuthCode(store: SyncStore, code: String): String? {
+        val baseUrl = store.getApiBaseUrl()
+        val bodyJson = JSONObject().apply { put("code", code) }
+        val request = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/auth/android-exchange")
+            .header("Accept", "application/json")
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val rawBody = response.body?.string().orEmpty()
+                val obj = JSONObject(rawBody)
+                val sessionCookie = obj.optString("sessionCookie", "").takeIf { it.isNotBlank() }
+                    ?: return null
+                val userObj = obj.optJSONObject("user")
+                val label = userObj?.optString("email", "")?.takeIf { it.isNotBlank() }
+                    ?: userObj?.optString("username", "")?.takeIf { it.isNotBlank() }?.let { "@$it" }
+                    ?: userObj?.optString("name", "")?.takeIf { it.isNotBlank() }
+                rejectedSession = null
+                store.saveSessionCookie(sessionCookie)
+                if (label != null) store.setAccountLabel(label)
+                sessionCookie
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Reads the currently signed-in account display label from /api/auth/me for Android Settings. */
+    fun fetchAccountLabel(store: SyncStore): String? {
+        val baseUrl = store.getApiBaseUrl()
+        val session = currentSession(store) ?: return null
+        val request = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/auth/me")
+            .header("Accept", "application/json")
+            .header("Cookie", session)
+            .get()
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val obj = JSONObject(response.body?.string().orEmpty())
+                if (!obj.optBoolean("authenticated", false)) return null
+                val userObj = obj.optJSONObject("user") ?: return null
+                val label = userObj.optString("email", "").takeIf { it.isNotBlank() }
+                    ?: userObj.optString("username", "").takeIf { it.isNotBlank() }?.let { "@$it" }
+                    ?: userObj.optString("name", "").takeIf { it.isNotBlank() }
+                store.setAccountLabel(label)
+                label
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** Fetches today's budget + current month summary in one call for both Android widgets. */

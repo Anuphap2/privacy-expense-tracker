@@ -1,8 +1,5 @@
 import { Hono } from "hono";
-
-export interface AppBindings {
-  Bindings: Env;
-}
+import type { AppBindings } from "./auth";
 
 interface TransactionRow {
   id: string;
@@ -220,6 +217,7 @@ function parseSource(raw: unknown, slipHash: string | null): "notification" | "s
 export const transactionsRoute = new Hono<AppBindings>();
 
 transactionsRoute.get("/", async (c) => {
+  const userId = c.get("userId") || "owner";
   const month = c.req.query("month") || getCurrentBangkokMonth();
   const range = getBangkokMonthRangeUtc(month);
   if (!range) {
@@ -229,10 +227,10 @@ transactionsRoute.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed
      FROM transactions
-     WHERE transaction_date >= ? AND transaction_date < ?
+     WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?
      ORDER BY transaction_date DESC, created_at DESC`
   )
-    .bind(range.startUtc, range.endUtc)
+    .bind(userId, range.startUtc, range.endUtc)
     .all<TransactionRow>();
 
   let income = 0;
@@ -260,6 +258,7 @@ transactionsRoute.get("/", async (c) => {
 });
 
 transactionsRoute.get("/analytics", async (c) => {
+  const userId = c.get("userId") || "owner";
   const monthParam = c.req.query("month") || getCurrentBangkokMonth();
   const monthRange = getBangkokMonthRangeUtc(monthParam);
   if (!monthRange) {
@@ -274,13 +273,12 @@ transactionsRoute.get("/analytics", async (c) => {
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
 
-  // Fetch the whole requested Bangkok year in one indexed scan
   const { results: yearRows } = await c.env.DB.prepare(
     `SELECT amount, type, transaction_date
      FROM transactions
-     WHERE transaction_date >= ? AND transaction_date < ?`
+     WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?`
   )
-    .bind(yearRange.startUtc, yearRange.endUtc)
+    .bind(userId, yearRange.startUtc, yearRange.endUtc)
     .all<{ amount: number; type: "income" | "expense"; transaction_date: string }>();
 
   const monthlyBuckets = Array.from({ length: 12 }, (_, idx) => ({
@@ -316,7 +314,6 @@ transactionsRoute.get("/analytics", async (c) => {
     bucket.balance = round2(bucket.income - bucket.expense);
   }
 
-  // Daily breakdown for the requested month
   const [mYearStr, mMonthStr] = monthParam.split("-");
   const mYear = Number.parseInt(mYearStr, 10);
   const mMonth = Number.parseInt(mMonthStr, 10);
@@ -327,9 +324,9 @@ transactionsRoute.get("/analytics", async (c) => {
     const res = await c.env.DB.prepare(
       `SELECT amount, type, transaction_date
        FROM transactions
-       WHERE transaction_date >= ? AND transaction_date < ?`
+       WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?`
     )
-      .bind(monthRange.startUtc, monthRange.endUtc)
+      .bind(userId, monthRange.startUtc, monthRange.endUtc)
       .all<{ amount: number; type: "income" | "expense"; transaction_date: string }>();
     monthRows = res.results;
   }
@@ -390,6 +387,7 @@ transactionsRoute.get("/analytics", async (c) => {
 });
 
 transactionsRoute.post("/", async (c) => {
+  const userId = c.get("userId") || "owner";
   let body: Record<string, unknown>;
   try {
     body = await c.req.json<Record<string, unknown>>();
@@ -435,9 +433,9 @@ transactionsRoute.post("/", async (c) => {
 
   if (slipHash) {
     const existing = await c.env.DB.prepare(
-      `SELECT id, amount, transaction_date FROM transactions WHERE slip_hash = ? LIMIT 1`
+      `SELECT id, amount, transaction_date FROM transactions WHERE user_id = ? AND slip_hash = ? LIMIT 1`
     )
-      .bind(slipHash)
+      .bind(userId, slipHash)
       .first<{ id: string; amount: number; transaction_date: string }>();
 
     if (existing) {
@@ -451,9 +449,7 @@ transactionsRoute.post("/", async (c) => {
       );
     }
 
-    // Cross-source semantic dedup ONLY (notification <-> slip within +/- 3 minutes):
-    // Prevents double-recording when BOTH a bank notification AND a saved slip image arrive
-    // for the same transfer, while NEVER dropping rapid consecutive transfers from the same source.
+    // Cross-source semantic dedup ONLY (notification <-> slip within +/- 3 minutes) scoped per user
     if (source === "notification" || source === "slip") {
       const otherSource = source === "notification" ? "slip" : "notification";
       const txMs = new Date(transactionDate).getTime();
@@ -462,7 +458,8 @@ transactionsRoute.post("/", async (c) => {
       const { results: nearby } = await c.env.DB.prepare(
         `SELECT id, note, category, category_confirmed, transaction_date, source
          FROM transactions
-         WHERE slip_hash IS NOT NULL
+         WHERE user_id = ?
+           AND slip_hash IS NOT NULL
            AND source = ?
            AND type = ?
            AND amount = ?
@@ -471,7 +468,7 @@ transactionsRoute.post("/", async (c) => {
          ORDER BY transaction_date DESC
          LIMIT 10`
       )
-        .bind(otherSource, type, amount, windowStart, windowEnd)
+        .bind(userId, otherSource, type, amount, windowStart, windowEnd)
         .all<{
           id: string;
           note: string | null;
@@ -483,8 +480,6 @@ transactionsRoute.post("/", async (c) => {
 
       const matched = nearby.find((row) => isLikelyDuplicateSlipNote(row.note, note));
       if (matched) {
-        // If the existing record came from a generic bank notification and the incoming slip
-        // has a specific recipient note/category, enrich the existing record in place.
         const shouldEnrichNote =
           !extractCounterpartyKey(matched.note) && Boolean(extractCounterpartyKey(note));
         const shouldEnrichCategory =
@@ -494,12 +489,13 @@ transactionsRoute.post("/", async (c) => {
 
         if (shouldEnrichNote || shouldEnrichCategory) {
           await c.env.DB.prepare(
-            `UPDATE transactions SET note = ?, category = ? WHERE id = ?`
+            `UPDATE transactions SET note = ?, category = ? WHERE id = ? AND user_id = ?`
           )
             .bind(
               shouldEnrichNote ? note : matched.note,
               shouldEnrichCategory ? category : matched.category,
-              matched.id
+              matched.id,
+              userId
             )
             .run();
         }
@@ -515,17 +511,14 @@ transactionsRoute.post("/", async (c) => {
       }
     }
 
-    // The same slip read again later (a re-import, a LINE copy, or a newer OCR version) gives slightly
-    // different text and therefore a new hash. Treat it as a duplicate only when the recipient is known
-    // and equal AND the first record is older than SLIP_REIMPORT_AGE_MS, so paying the same person the
-    // same amount twice in a row is still recorded twice.
     const counterparty = extractCounterpartyKey(note);
     if (source === "slip" && counterparty) {
       const txMs = new Date(transactionDate).getTime();
       const { results: earlier } = await c.env.DB.prepare(
         `SELECT id, note
          FROM transactions
-         WHERE slip_hash IS NOT NULL AND COALESCE(source, 'slip') = 'slip'
+         WHERE user_id = ?
+           AND slip_hash IS NOT NULL AND COALESCE(source, 'slip') = 'slip'
            AND type = ?
            AND amount = ?
            AND transaction_date >= ?
@@ -534,6 +527,7 @@ transactionsRoute.post("/", async (c) => {
          LIMIT 10`
       )
         .bind(
+          userId,
           type,
           amount,
           new Date(txMs - SEMANTIC_DEDUP_WINDOW_MS).toISOString(),
@@ -559,10 +553,21 @@ transactionsRoute.post("/", async (c) => {
   const id = crypto.randomUUID();
   try {
     await c.env.DB.prepare(
-      `INSERT INTO transactions (id, amount, type, category, note, slip_hash, source, transaction_date, category_confirmed)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO transactions (id, user_id, amount, type, category, note, slip_hash, source, transaction_date, category_confirmed)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-      .bind(id, amount, type, category, note, slipHash, source, transactionDate, categoryConfirmed ?? 0)
+      .bind(
+        id,
+        userId,
+        amount,
+        type,
+        category,
+        note,
+        slipHash,
+        source,
+        transactionDate,
+        categoryConfirmed ?? 0
+      )
       .run();
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -580,9 +585,9 @@ transactionsRoute.post("/", async (c) => {
 
   const created = await c.env.DB.prepare(
     `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed
-     FROM transactions WHERE id = ? LIMIT 1`
+     FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`
   )
-    .bind(id)
+    .bind(id, userId)
     .first<TransactionRow>();
 
   console.log(
@@ -599,6 +604,7 @@ transactionsRoute.post("/", async (c) => {
 });
 
 transactionsRoute.put("/:id", async (c) => {
+  const userId = c.get("userId") || "owner";
   const id = c.req.param("id");
   if (!id || id.length > 64) {
     return c.json({ error: "รหัสรายการไม่ถูกต้อง" }, 400);
@@ -606,9 +612,9 @@ transactionsRoute.put("/:id", async (c) => {
 
   const existing = await c.env.DB.prepare(
     `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed
-     FROM transactions WHERE id = ? LIMIT 1`
+     FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`
   )
-    .bind(id)
+    .bind(id, userId)
     .first<TransactionRow>();
 
   if (!existing) {
@@ -657,16 +663,16 @@ transactionsRoute.put("/:id", async (c) => {
   await c.env.DB.prepare(
     `UPDATE transactions
      SET amount = ?, type = ?, category = ?, note = ?, transaction_date = ?, category_confirmed = ?
-     WHERE id = ?`
+     WHERE id = ? AND user_id = ?`
   )
-    .bind(nextAmount, nextType, nextCategory, nextNote, nextDate, nextConfirmed, id)
+    .bind(nextAmount, nextType, nextCategory, nextNote, nextDate, nextConfirmed, id, userId)
     .run();
 
   const updated = await c.env.DB.prepare(
     `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed
-     FROM transactions WHERE id = ? LIMIT 1`
+     FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`
   )
-    .bind(id)
+    .bind(id, userId)
     .first<TransactionRow>();
 
   console.log(JSON.stringify({ event: "transaction_updated", id }));
@@ -675,11 +681,14 @@ transactionsRoute.put("/:id", async (c) => {
 });
 
 transactionsRoute.delete("/", async (c) => {
+  const userId = c.get("userId") || "owner";
   if (c.req.query("confirm") !== "all") {
     return c.json({ error: "กรุณายืนยันการลบข้อมูลทั้งหมด (?confirm=all)" }, 400);
   }
 
-  const result = await c.env.DB.prepare(`DELETE FROM transactions`).run();
+  const result = await c.env.DB.prepare(`DELETE FROM transactions WHERE user_id = ?`)
+    .bind(userId)
+    .run();
   const count = result.meta.changes ?? 0;
 
   console.log(JSON.stringify({ event: "transactions_deleted_all", count }));
@@ -688,13 +697,14 @@ transactionsRoute.delete("/", async (c) => {
 });
 
 transactionsRoute.delete("/:id", async (c) => {
+  const userId = c.get("userId") || "owner";
   const id = c.req.param("id");
   if (!id || id.length > 64) {
     return c.json({ error: "รหัสรายการไม่ถูกต้อง" }, 400);
   }
 
-  const result = await c.env.DB.prepare(`DELETE FROM transactions WHERE id = ?`)
-    .bind(id)
+  const result = await c.env.DB.prepare(`DELETE FROM transactions WHERE id = ? AND user_id = ?`)
+    .bind(id, userId)
     .run();
 
   if (!result.meta.changes) {

@@ -33,9 +33,10 @@ object WidgetUpdater {
         "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."
     )
 
-    /** Whole amounts are shown without ".00", which saves room for large numbers. */
+    /** Whole amounts are shown without ".00", always with thousands commas (e.g. ฿12,500 or ฿12,500.50). */
     fun formatBaht(amount: Double, decimals: Boolean = amount % 1.0 != 0.0): String {
         val nf = NumberFormat.getNumberInstance(Locale.US).apply {
+            isGroupingUsed = true
             minimumFractionDigits = if (decimals) 2 else 0
             maximumFractionDigits = if (decimals) 2 else 0
         }

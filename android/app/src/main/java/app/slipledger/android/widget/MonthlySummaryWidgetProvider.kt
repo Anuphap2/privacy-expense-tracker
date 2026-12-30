@@ -10,7 +10,7 @@ import app.slipledger.android.R
 import app.slipledger.android.data.WidgetSummarySnapshot
 import kotlin.math.abs
 
-/** Home screen widget: spent, received and left this month. */
+/** Home screen widget: spent, received and balance this month with tinted stat pills. */
 class MonthlySummaryWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(
@@ -60,13 +60,13 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             val isOver = balance < 0.0
 
             if (snapshot == null) {
-                views.setTextViewText(R.id.widget_monthly_label, "แตะเพื่อเข้าสู่ระบบ")
-                views.setTextViewText(R.id.widget_monthly_expense, "DogSearch")
+                views.setTextViewText(R.id.widget_monthly_label, "DogSearch · แตะเพื่อเข้าสู่ระบบ")
+                views.setTextViewText(R.id.widget_monthly_expense, "สรุปเดือนนี้")
             } else {
                 val month = WidgetUpdater.formatThaiMonth(snapshot.currentMonth)
                 views.setTextViewText(
                     R.id.widget_monthly_label,
-                    "$month ใช้ไป" + WidgetUpdater.staleSuffix(snapshot.updatedAtMs)
+                    "$month · ใช้ไป" + WidgetUpdater.staleSuffix(snapshot.updatedAtMs)
                 )
                 views.setTextViewText(
                     R.id.widget_monthly_expense,
@@ -78,12 +78,21 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
                 WidgetUpdater.formatBaht(income, decimals = false)
             )
             views.setTextViewText(
+                R.id.widget_monthly_balance_label,
+                if (isOver) "เกินรายรับ" else "เหลือ"
+            )
+            views.setTextViewText(
                 R.id.widget_monthly_balance,
                 (if (isOver) "-" else "") + WidgetUpdater.formatBaht(abs(balance), decimals = false)
             )
             views.setTextColor(
                 R.id.widget_monthly_balance,
                 ContextCompat.getColor(context, if (isOver) R.color.widget_expense else R.color.widget_ink)
+            )
+            views.setInt(
+                R.id.widget_monthly_balance_box,
+                "setBackgroundResource",
+                if (isOver) R.drawable.widget_stat_over_bg else R.drawable.widget_stat_neutral_bg
             )
             views.setImageViewResource(
                 R.id.widget_monthly_mascot,

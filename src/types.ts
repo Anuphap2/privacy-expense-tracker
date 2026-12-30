@@ -1,5 +1,30 @@
 export type TransactionType = "income" | "expense";
 
+export type AuthProvider = "google" | "local" | "guest" | "owner";
+
+export interface AuthUser {
+  id: string;
+  provider: AuthProvider;
+  name: string;
+  email: string | null;
+  username: string | null;
+  avatarUrl: string | null;
+}
+
+export interface AuthProviders {
+  google: boolean;
+  account: boolean;
+  guest: boolean;
+  pin: boolean;
+}
+
+export interface AuthStatusResponse {
+  authenticated: boolean;
+  configured: boolean;
+  providers: AuthProviders;
+  user: AuthUser | null;
+}
+
 export interface Transaction {
   id: string;
   amount: number;

@@ -29,7 +29,10 @@ import {
 import { lookupRememberedCategory } from "./lib/categoryMemory";
 import {
   formatBaht,
+  formatBahtShort,
+  formatCount,
   formatMonthLabel,
+  getAvatarInitial,
   getCurrentMonthValue,
   getMonthOfIsoDate,
   shiftMonthValue,
@@ -44,6 +47,8 @@ import { useMediaQuery } from "./lib/useMediaQuery";
 import {
   isUncategorizedExpense,
   type AnalyticsResponse,
+  type AuthProviders,
+  type AuthUser,
   type CreateTransactionInput,
   type DailyBudgetSnapshot,
   type MonthlySummary,
@@ -132,11 +137,20 @@ const EMPTY_SUMMARY: MonthlySummary = {
   count: 0,
 };
 
+const EMPTY_PROVIDERS: AuthProviders = {
+  google: false,
+  account: true,
+  guest: true,
+  pin: true,
+};
+
 export function App() {
   const [authState, setAuthState] = useState<"checking" | "unauthenticated" | "authenticated">(
     "checking"
   );
   const [authConfigured, setAuthConfigured] = useState(true);
+  const [authProviders, setAuthProviders] = useState<AuthProviders>(EMPTY_PROVIDERS);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [month, setMonth] = useState<string>(() => getCurrentMonthValue());
   const [analyticsYear, setAnalyticsYear] = useState<number>(() =>
     Number.parseInt(getCurrentMonthValue().slice(0, 4), 10)
@@ -241,6 +255,7 @@ export function App() {
     setSummary(EMPTY_SUMMARY);
     setDailyBudgetSnapshot(null);
     setAnalytics(null);
+    setAuthUser(null);
     setAuthState("unauthenticated");
   }, []);
 
@@ -422,6 +437,8 @@ export function App() {
       .then((res) => {
         if (!active) return;
         setAuthConfigured(res.configured);
+        setAuthProviders(res.providers ?? EMPTY_PROVIDERS);
+        setAuthUser(res.user ?? null);
         if (!res.authenticated) earlyLoad = null;
         setAuthState(res.authenticated ? "authenticated" : "unauthenticated");
       })
@@ -466,7 +483,7 @@ export function App() {
       pushToast(
         "success",
         result.count > 0
-          ? `ลบข้อมูลทั้งหมดแล้ว ${result.count} รายการ`
+          ? `ลบข้อมูลทั้งหมดแล้ว ${formatCount(result.count)} รายการ`
           : "ไม่มีรายการให้ลบแล้ว"
       );
       await loadMonthData(month, true);
@@ -948,8 +965,12 @@ export function App() {
       <LoginScreen
         theme={theme}
         configured={authConfigured}
+        providers={authProviders}
         onToggleTheme={toggleTheme}
-        onAuthenticated={() => setAuthState("authenticated")}
+        onAuthenticated={(user) => {
+          setAuthUser(user);
+          setAuthState("authenticated");
+        }}
       />
     );
   }
@@ -1073,7 +1094,7 @@ export function App() {
           className="flex min-h-12 w-full items-center gap-3 rounded-2xl bg-[var(--warn-tint)] px-4 py-2.5 text-left text-[15px] font-medium text-[var(--warn)] transition-opacity hover:opacity-90"
         >
           <span className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full bg-[var(--action)] px-1.5 font-semibold text-[var(--action-ink)]">
-            {uncategorizedItems.length}
+            {formatCount(uncategorizedItems.length)}
           </span>
           <span className="flex-1">รายการรอเลือกหมวด</span>
           <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -1199,6 +1220,28 @@ export function App() {
               </div>
               {monthSwitcher}
               <div className="flex items-center gap-1">
+                {authUser && showSettings && (
+                  <button
+                    type="button"
+                    onClick={openSettings}
+                    aria-label={`บัญชี ${authUser.name}`}
+                    className="mr-1 inline-flex h-10 max-w-44 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pr-3 pl-1.5 text-[13px] font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
+                  >
+                    {authUser.avatarUrl ? (
+                      <img
+                        src={authUser.avatarUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="h-7 w-7 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[12px] font-bold text-white">
+                        {getAvatarInitial(authUser.name)}
+                      </span>
+                    )}
+                    <span className="truncate">{authUser.name}</span>
+                  </button>
+                )}
                 {refreshButton}
                 <button
                   type="button"
@@ -1243,6 +1286,34 @@ export function App() {
             <div className="panel pt-4 pb-3">{ledger}</div>
             <aside className="space-y-4">
               {hero}
+              {!txError && (
+                <div className="panel grid grid-cols-3 divide-x divide-[var(--border-hairline)] px-1 py-3">
+                  <div className="px-3">
+                    <p className="text-[12px] text-[var(--text-muted)]">รับเดือนนี้</p>
+                    <p className="mt-0.5 truncate text-[15px] font-semibold text-[var(--income)]">
+                      {loadingTx ? "–" : formatBahtShort(summary.income)}
+                    </p>
+                  </div>
+                  <div className="px-3">
+                    <p className="text-[12px] text-[var(--text-muted)]">จ่ายเดือนนี้</p>
+                    <p className="mt-0.5 truncate text-[15px] font-semibold text-[var(--text-ink)]">
+                      {loadingTx ? "–" : formatBahtShort(summary.expense)}
+                    </p>
+                  </div>
+                  <div className="px-3">
+                    <p className="text-[12px] text-[var(--text-muted)]">
+                      {summary.balance < 0 ? "เกินรายรับ" : "คงเหลือ"}
+                    </p>
+                    <p
+                      className={`mt-0.5 truncate text-[15px] font-semibold ${
+                        summary.balance < 0 ? "text-[var(--expense-ink)]" : "text-[var(--text-ink)]"
+                      }`}
+                    >
+                      {loadingTx ? "–" : formatBahtShort(Math.abs(summary.balance))}
+                    </p>
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <button type="button" disabled={ocrProcessing} onClick={pickSlips} className="btn btn-action">
                   <ImagePlus className="h-5 w-5" aria-hidden="true" />
@@ -1251,7 +1322,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setQuickEntryOpen(true)}
-                  className="btn min-h-12 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]"
+                  className="btn btn-surface"
                 >
                   <PencilLine className="h-5 w-5" aria-hidden="true" />
                   จดเอง
@@ -1347,6 +1418,8 @@ export function App() {
       <FolderWatcherPanel
         open={foldersOpen}
         onClose={() => setFoldersOpen(false)}
+        user={authUser}
+        onUserUpdated={setAuthUser}
         theme={theme}
         onToggleTheme={toggleTheme}
         onDeleteAllTransactions={handleDeleteAllTransactions}
