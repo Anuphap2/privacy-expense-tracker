@@ -463,13 +463,13 @@ export function App() {
             <h1 className="text-base font-bold tracking-tight text-[var(--text-ink)]">DogSearch</h1>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === "dark" ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}
               title={theme === "dark" ? "ธีมสว่าง" : "ธีมมืด"}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4" aria-hidden="true" />
@@ -481,14 +481,14 @@ export function App() {
             <button
               type="button"
               onClick={() => setFoldersOpen(true)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)] sm:px-3"
             >
-              <FolderSync className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+              <FolderSync className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
               <span>โฟลเดอร์</span>
               {activeFolderCount > 0 && (
                 <span
                   aria-label={`กำลังเฝ้าดู ${activeFolderCount} โฟลเดอร์`}
-                  className="h-2 w-2 rounded-full bg-[var(--accent-text)]"
+                  className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-text)]"
                 />
               )}
             </button>
@@ -496,9 +496,9 @@ export function App() {
             <button
               type="button"
               onClick={() => setQuickEntryOpen(true)}
-              className="inline-flex h-10 items-center gap-1 rounded-lg bg-[var(--pill-bg)] px-3 text-xs font-semibold text-[var(--pill-ink)] transition-opacity hover:opacity-90"
+              className="inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[var(--pill-bg)] px-2.5 text-xs font-semibold text-[var(--pill-ink)] transition-opacity hover:opacity-90 sm:px-3"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>จดเอง</span>
             </button>
           </div>

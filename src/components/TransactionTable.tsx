@@ -361,7 +361,7 @@ export function TransactionTable({
                   setSortField(f);
                   setSortDir(d);
                 }}
-                className="h-10 rounded-none border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none md:hidden"
+                className="h-10 rounded-none border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0 text-xs leading-[2.5rem] font-medium text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none md:hidden"
               >
                 <option value="date:desc">ล่าสุดก่อน</option>
                 <option value="date:asc">เก่าสุดก่อน</option>
@@ -612,7 +612,7 @@ export function TransactionTable({
                 aria-label="จำนวนแถวต่อหน้า"
                 value={pageSize}
                 onChange={(e) => setPageSize(Number(e.target.value))}
-                className="h-9 rounded-none border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
+                className="h-9 rounded-none border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0 text-xs leading-[2.25rem] text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
               >
                 {PAGE_SIZE_OPTIONS.map((size) => (
                   <option key={size} value={size}>
