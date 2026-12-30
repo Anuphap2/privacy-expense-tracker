@@ -3,11 +3,12 @@
     android:id="@+id/widget_monthly_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_card_bg"
+    android:background="@drawable/widget_monthly_card_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingHorizontal="15dp"
+    android:paddingVertical="12dp">
 
-    <!-- Header Row -->
+    <!-- Top Row: Month Pill + Clock + Circular Refresh -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -16,52 +17,108 @@
 
         <TextView
             android:id="@+id/widget_monthly_header"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_pill_bg"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="3dp"
+            android:text="สรุปเดือนนี้"
+            android:textColor="@color/widget_pill_ink"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_monthly_updated"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="DogSearch · สรุปเดือนนี้"
+            android:text=""
             android:textColor="@color/widget_muted"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="10sp" />
 
         <ImageButton
             android:id="@+id/widget_monthly_refresh"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:background="@android:color/transparent"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/widget_refresh_bg"
             android:contentDescription="รีเฟรชสรุปเดือนนี้"
             android:padding="6dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
-    <!-- Primary Monthly Expense -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:text="ใช้ไปเดือนนี้"
-        android:textColor="@color/widget_muted"
-        android:textSize="11sp" />
-
-    <TextView
-        android:id="@+id/widget_monthly_expense"
+    <!-- Middle Hero: Monthly Spending + Shiba Mascot -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="฿0.00"
-        android:textColor="@color/widget_ink"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <!-- Income & Balance Chips -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="ใช้จ่ายเดือนนี้"
+                android:textColor="@color/widget_muted"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_monthly_expense"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="฿0.00"
+                android:textColor="@color/widget_ink"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_monthly_caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="สมุดจดน้องหมา DogSearch"
+                android:textColor="@color/widget_muted"
+                android:textSize="10.5sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/widget_mascot_halo"
+            android:padding="4dp">
+
+            <ImageView
+                android:id="@+id/widget_monthly_mascot"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="น้องหมา DogSearch"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_shiba_happy" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- Pastel Income & Balance Cards -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:orientation="horizontal">
 
         <LinearLayout
@@ -69,9 +126,9 @@
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_chip_bg"
+            android:background="@drawable/widget_chip_income_bg"
             android:orientation="vertical"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="10dp"
             android:paddingVertical="6dp">
 
             <TextView
@@ -79,7 +136,8 @@
                 android:layout_height="wrap_content"
                 android:text="รายรับ"
                 android:textColor="@color/widget_muted"
-                android:textSize="10sp" />
+                android:textSize="10sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_monthly_income"
@@ -98,9 +156,9 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_chip_bg"
+            android:background="@drawable/widget_chip_balance_bg"
             android:orientation="vertical"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="10dp"
             android:paddingVertical="6dp">
 
             <TextView
@@ -108,7 +166,8 @@
                 android:layout_height="wrap_content"
                 android:text="คงเหลือ"
                 android:textColor="@color/widget_muted"
-                android:textSize="10sp" />
+                android:textSize="10sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_monthly_balance"

@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -52,6 +53,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -103,6 +105,7 @@ class MainActivity : ComponentActivity() {
     private var webReloadToken by mutableIntStateOf(0)
     private var lastWebSyncMs by mutableStateOf(0L)
     private var toastMessage by mutableStateOf<String?>(null)
+    private var newlyAddedFolderName by mutableStateOf<String?>(null)
     private var pendingWebFileCallback: ValueCallback<Array<Uri>>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val debouncedMediaCheck = Runnable {
@@ -201,7 +204,7 @@ class MainActivity : ComponentActivity() {
             ensureMediaReadPermissionForContentTrigger()
             SlipWorkScheduler.scheduleBackgroundWatch(this)
             refreshUiState()
-            showToast("เริ่มเฝ้าดูโฟลเดอร์ $displayName แล้ว (อ่านเฉพาะรูปใหม่)")
+            newlyAddedFolderName = displayName
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -448,7 +451,10 @@ class MainActivity : ComponentActivity() {
                                 showToast("เอาโฟลเดอร์ออกแล้ว")
                             },
                             onCheckNewSlips = {
-                                triggerManualScan()
+                                triggerManualScan(importCurrentMonth = false)
+                            },
+                            onImportCurrentMonth = {
+                                triggerManualScan(importCurrentMonth = true)
                             },
                             onPinBudgetWidget = {
                                 requestPinWidget(BudgetWidgetProvider::class.java, "งบวันนี้")
@@ -468,6 +474,54 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                }
+
+                // Prompt right after adding a folder: import this month's existing slips or watch new only
+                val addedFolder = newlyAddedFolderName
+                if (addedFolder != null) {
+                    AlertDialog(
+                        onDismissRequest = {
+                            newlyAddedFolderName = null
+                            showToast("เริ่มเฝ้าดูโฟลเดอร์ $addedFolder แล้ว (อ่านเฉพาะรูปใหม่)")
+                        },
+                        containerColor = colors.surface,
+                        titleContentColor = colors.inkPrimary,
+                        textContentColor = colors.inkSecondary,
+                        title = {
+                            Text(
+                                "อ่านสลิปของเดือนนี้เลยไหม?",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        text = {
+                            Text(
+                                "เพิ่มโฟลเดอร์ \"$addedFolder\" เรียบร้อยแล้ว ต้องการให้อ่านสลิปที่มีอยู่แล้วของเดือนนี้เลยไหม (ระบบจะข้ามใบซ้ำให้เอง)",
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                newlyAddedFolderName = null
+                                triggerManualScan(importCurrentMonth = true)
+                            }) {
+                                Text(
+                                    "อ่านเดือนนี้เลย",
+                                    color = colors.forestText,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                newlyAddedFolderName = null
+                                showToast("เริ่มเฝ้าดูโฟลเดอร์ $addedFolder แล้ว (อ่านเฉพาะรูปใหม่)")
+                            }) {
+                                Text("เฉพาะรูปใหม่", color = colors.inkSecondary)
+                            }
+                        }
+                    )
                 }
 
                 // Non-blocking compact top pill toast (never covers bottom nav or buttons)
@@ -679,9 +733,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun triggerManualScan() {
-        SlipWorkScheduler.enqueueManualScan(this)
-        uiState = uiState.copy(isScanning = true, scanProgressText = "กำลังคัดรายชื่อสลิป...")
+    private fun triggerManualScan(importCurrentMonth: Boolean = false) {
+        SlipWorkScheduler.enqueueManualScan(this, importCurrentMonth = importCurrentMonth)
+        uiState = uiState.copy(
+            isScanning = true,
+            scanProgressText = if (importCurrentMonth) {
+                "กำลังค้นหาสลิปของเดือนนี้..."
+            } else {
+                "กำลังตรวจหารูปสลิปใหม่..."
+            }
+        )
     }
 
     private fun observeManualScanWork() {

@@ -91,7 +91,7 @@ object SlipWorkScheduler {
         )
     }
 
-    fun enqueueManualScan(context: Context): UUID {
+    fun enqueueManualScan(context: Context, importCurrentMonth: Boolean = false): UUID {
         val wm = WorkManager.getInstance(context.applicationContext)
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -99,7 +99,12 @@ object SlipWorkScheduler {
 
         val request = OneTimeWorkRequestBuilder<SlipFolderScanWorker>()
             .setConstraints(constraints)
-            .setInputData(workDataOf(SlipFolderScanWorker.KEY_MANUAL to true))
+            .setInputData(
+                workDataOf(
+                    SlipFolderScanWorker.KEY_MANUAL to true,
+                    SlipFolderScanWorker.KEY_IMPORT_CURRENT_MONTH to importCurrentMonth
+                )
+            )
             .build()
 
         wm.enqueueUniqueWork(

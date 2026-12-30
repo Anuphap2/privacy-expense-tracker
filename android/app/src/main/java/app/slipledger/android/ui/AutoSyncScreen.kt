@@ -108,6 +108,7 @@ fun AutoSyncScreen(
     onPickFolder: () -> Unit,
     onRemoveFolder: (String) -> Unit,
     onCheckNewSlips: () -> Unit,
+    onImportCurrentMonth: () -> Unit,
     onPinBudgetWidget: () -> Unit,
     onPinMonthlyWidget: () -> Unit,
     onDeleteAllData: () -> Unit,
@@ -351,6 +352,21 @@ fun AutoSyncScreen(
                                     fontSize = 13.sp
                                 )
                             }
+                        }
+                    }
+
+                    if (state.watchedFolders.isNotEmpty() && !state.isScanning) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(
+                            onClick = onImportCurrentMonth,
+                            modifier = Modifier.height(44.dp)
+                        ) {
+                            Text(
+                                text = "นำเข้าสลิปที่มีอยู่แล้วของเดือนนี้",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.forestText
+                            )
                         }
                     }
 

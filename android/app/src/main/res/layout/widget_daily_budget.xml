@@ -5,9 +5,10 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_card_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingHorizontal="15dp"
+    android:paddingVertical="12dp">
 
-    <!-- Header Row -->
+    <!-- Top Row: Cozy Date Pill + Circular Refresh Button -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -16,54 +17,111 @@
 
         <TextView
             android:id="@+id/widget_budget_header"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_pill_bg"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="3dp"
+            android:text="งบวันนี้"
+            android:textColor="@color/widget_pill_ink"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_budget_updated"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="DogSearch · งบวันนี้"
+            android:text=""
             android:textColor="@color/widget_muted"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="10sp" />
 
         <ImageButton
             android:id="@+id/widget_budget_refresh"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:background="@android:color/transparent"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/widget_refresh_bg"
             android:contentDescription="รีเฟรชงบวันนี้"
             android:padding="6dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
-    <!-- Main Remaining Amount -->
-    <TextView
-        android:id="@+id/widget_budget_label"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="เหลืองบวันนี้"
-        android:textColor="@color/widget_muted"
-        android:textSize="11sp" />
-
-    <TextView
-        android:id="@+id/widget_budget_amount"
+    <!-- Middle Hero: Remaining Budget + Cute Shiba Mascot -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="฿0.00"
-        android:textColor="@color/widget_income"
-        android:textSize="24sp"
-        android:textStyle="bold" />
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <!-- Progress Bars (green / amber / red toggled via visibility) -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_budget_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="เหลืองบวันนี้"
+                android:textColor="@color/widget_muted"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_budget_amount"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="฿0.00"
+                android:textColor="@color/widget_income"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_budget_mood_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="น้องหมาช่วยคุมงบอยู่นะ"
+                android:textColor="@color/widget_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/widget_mascot_halo"
+            android:padding="4dp">
+
+            <ImageView
+                android:id="@+id/widget_budget_mascot"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="น้องหมา DogSearch"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_shiba_happy" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- Chunky Rounded Progress Bar -->
     <FrameLayout
         android:id="@+id/widget_budget_progress_container"
         android:layout_width="match_parent"
-        android:layout_height="8dp"
-        android:layout_marginTop="8dp">
+        android:layout_height="9dp"
+        android:layout_marginTop="6dp">
 
         <ProgressBar
             android:id="@+id/widget_budget_progress_green"
@@ -99,7 +157,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="5dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -112,14 +170,16 @@
             android:maxLines="1"
             android:text="แตะเพื่อตั้งงบต่อวัน"
             android:textColor="@color/widget_muted"
-            android:textSize="11sp" />
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/widget_budget_updated"
+            android:id="@+id/widget_budget_pct"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text=""
             android:textColor="@color/widget_muted"
-            android:textSize="10sp" />
+            android:textSize="11sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

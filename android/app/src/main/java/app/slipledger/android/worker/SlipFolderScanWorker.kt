@@ -43,13 +43,14 @@ class SlipFolderScanWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val store = SyncStore.getInstance(applicationContext)
         val isManual = inputData.getBoolean(KEY_MANUAL, false)
+        val importCurrentMonth = inputData.getBoolean(KEY_IMPORT_CURRENT_MONTH, false)
         val rearmTrigger = inputData.getBoolean(KEY_REARM_TRIGGER, false)
 
         try {
             // Serialize manual, periodic, and MediaStore trigger workers so two scans never
             // OCR and upload the same slip folder simultaneously.
             scanMutex.withLock {
-                runScanLocked(store, isManual)
+                runScanLocked(store, isManual, importCurrentMonth)
             }
         } finally {
             if (rearmTrigger && store.getWatchedFolders().isNotEmpty()) {
@@ -58,7 +59,11 @@ class SlipFolderScanWorker(
         }
     }
 
-    private suspend fun runScanLocked(store: SyncStore, isManual: Boolean): Result {
+    private suspend fun runScanLocked(
+        store: SyncStore,
+        isManual: Boolean,
+        importCurrentMonth: Boolean
+    ): Result {
         // Without a session every upload fails, so do not spend battery on OCR
         if (!SlipLedgerApi.hasSession(store)) {
             return Result.success(workDataOf(OUT_AUTH_REQUIRED to true))
@@ -73,27 +78,36 @@ class SlipFolderScanWorker(
             return Result.success()
         }
 
-        // Only read NEW images arriving after watching started (or after the last wipe/reset).
-        val baselineMs = store.getWatchBaselineMs().let { existing ->
-            if (existing > 0L) existing else {
-                val now = System.currentTimeMillis()
-                // If any legacy folder lacked addedAtMs, anchor baseline to now so old files are not imported
-                if (folders.any { it.addedAtMs <= 0L }) {
-                    store.setWatchBaselineMs(now)
-                    now
-                } else {
-                    0L
+        val monthStartMs = FilenameTimestampParser.startOfMonthBangkokMs(SyncStore.currentBangkokMonth())
+        // Normal auto-watch only reads NEW images arriving after watching started (or last wipe).
+        // Explicit "นำเข้าสลิปเดือนนี้" reads all slips from the start of the current Bangkok month.
+        val baselineMs = if (importCurrentMonth) {
+            monthStartMs
+        } else {
+            store.getWatchBaselineMs().let { existing ->
+                if (existing > 0L) existing else {
+                    val now = System.currentTimeMillis()
+                    if (folders.any { it.addedAtMs <= 0L }) {
+                        store.setWatchBaselineMs(now)
+                        now
+                    } else {
+                        0L
+                    }
                 }
             }
         }
 
         val seenKeys = store.getSeenFileKeys()
-        val maxBatch = if (isManual) MAX_MANUAL_BATCH else MAX_BACKGROUND_BATCH
+        val maxBatch = if (isManual || importCurrentMonth) MAX_MANUAL_BATCH else MAX_BACKGROUND_BATCH
 
         val rawCandidates = mutableListOf<CandidateDoc>()
         for (folder in folders) {
             val treeUri = runCatching { Uri.parse(folder.uriString) }.getOrNull() ?: continue
-            val folderCutoffMs = maxOf(folder.addedAtMs, baselineMs) - NEW_FILE_GRACE_MS
+            val folderCutoffMs = if (importCurrentMonth) {
+                monthStartMs
+            } else {
+                maxOf(folder.addedAtMs, baselineMs) - NEW_FILE_GRACE_MS
+            }
             collectCandidatesFast(treeUri, folderCutoffMs, seenKeys, rawCandidates)
         }
 
@@ -306,6 +320,7 @@ class SlipFolderScanWorker(
         private val scanMutex = Mutex()
 
         const val KEY_MANUAL = "manual"
+        const val KEY_IMPORT_CURRENT_MONTH = "import_current_month"
         const val KEY_REARM_TRIGGER = "rearm_trigger"
         const val PROGRESS_CURRENT = "progress_current"
         const val PROGRESS_TOTAL = "progress_total"

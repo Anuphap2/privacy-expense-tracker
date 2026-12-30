@@ -12,7 +12,7 @@ import app.slipledger.android.data.WidgetSummarySnapshot
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Home Screen Widget #1: Daily Budget Remaining (เหลืองบวันนี้). */
+/** Home Screen Widget #1: Cozy Shiba Daily Budget Remaining (เหลืองบวันนี้). */
 class BudgetWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(
@@ -58,19 +58,22 @@ class BudgetWidgetProvider : AppWidgetProvider() {
             )
 
             if (snapshot == null) {
-                views.setTextViewText(R.id.widget_budget_header, "DogSearch · งบวันนี้")
+                views.setTextViewText(R.id.widget_budget_header, "งบวันนี้")
                 views.setTextViewText(R.id.widget_budget_label, "แตะเพื่อเปิดแอพ")
                 views.setTextViewText(R.id.widget_budget_amount, "฿0.00")
                 views.setTextColor(
                     R.id.widget_budget_amount,
                     ContextCompat.getColor(context, R.color.widget_ink)
                 )
-                views.setTextViewText(R.id.widget_budget_subtext, "เข้าสู่ระบบเพื่อซิงก์งบวันนี้")
+                views.setTextViewText(R.id.widget_budget_mood_text, "เข้าสู่ระบบเพื่อซิงก์งบกับน้องหมา")
+                views.setImageViewResource(R.id.widget_budget_mascot, R.drawable.ic_shiba_happy)
+                views.setTextViewText(R.id.widget_budget_subtext, "แตะเพื่อตั้งงบต่อวัน")
+                views.setTextViewText(R.id.widget_budget_pct, "")
                 views.setTextViewText(R.id.widget_budget_updated, "")
                 views.setViewVisibility(R.id.widget_budget_progress_container, View.GONE)
             } else {
                 val dayLabel = WidgetUpdater.formatThaiDay(snapshot.todayDate)
-                views.setTextViewText(R.id.widget_budget_header, "DogSearch · $dayLabel")
+                views.setTextViewText(R.id.widget_budget_header, "วันนี้ $dayLabel")
                 views.setTextViewText(
                     R.id.widget_budget_updated,
                     WidgetUpdater.formatUpdatedClock(snapshot.updatedAtMs)
@@ -82,7 +85,9 @@ class BudgetWidgetProvider : AppWidgetProvider() {
                     val remaining = budget - spent
                     val isOver = remaining < 0.0
                     val isLow = !isOver && remaining <= budget * 0.25
-                    val pct = ((spent / budget) * 100.0).roundToInt().coerceIn(0, 100)
+                    val isProud = !isOver && spent <= budget * 0.5
+                    val pct = ((spent / budget) * 100.0).roundToInt()
+                    val clampedPct = pct.coerceIn(0, 100)
 
                     views.setTextViewText(
                         R.id.widget_budget_label,
@@ -103,6 +108,15 @@ class BudgetWidgetProvider : AppWidgetProvider() {
                     )
                     views.setTextColor(R.id.widget_budget_amount, amountColor)
 
+                    val (mascotRes, moodText) = when {
+                        isOver -> R.drawable.ic_shiba_worried to "เกินงบแล้ว เบามือหน่อยนะ"
+                        isLow -> R.drawable.ic_shiba_worried to "งบใกล้หมดแล้วน้า"
+                        isProud -> R.drawable.ic_shiba_proud to "เก่งมาก เหลืองบอีกเพียบ!"
+                        else -> R.drawable.ic_shiba_happy to "ยังคุมงบได้ดีอยู่นะ"
+                    }
+                    views.setImageViewResource(R.id.widget_budget_mascot, mascotRes)
+                    views.setTextViewText(R.id.widget_budget_mood_text, moodText)
+
                     views.setViewVisibility(R.id.widget_budget_progress_container, View.VISIBLE)
                     views.setViewVisibility(
                         R.id.widget_budget_progress_green,
@@ -116,8 +130,8 @@ class BudgetWidgetProvider : AppWidgetProvider() {
                         R.id.widget_budget_progress_red,
                         if (isOver) View.VISIBLE else View.GONE
                     )
-                    views.setProgressBar(R.id.widget_budget_progress_green, 100, pct, false)
-                    views.setProgressBar(R.id.widget_budget_progress_amber, 100, pct, false)
+                    views.setProgressBar(R.id.widget_budget_progress_green, 100, clampedPct, false)
+                    views.setProgressBar(R.id.widget_budget_progress_amber, 100, clampedPct, false)
                     views.setProgressBar(R.id.widget_budget_progress_red, 100, 100, false)
 
                     val spentLabel = WidgetUpdater.formatBaht(spent, decimals = spent % 1.0 != 0.0)
@@ -126,6 +140,8 @@ class BudgetWidgetProvider : AppWidgetProvider() {
                         R.id.widget_budget_subtext,
                         "ใช้ไป $spentLabel / $budgetLabel"
                     )
+                    views.setTextViewText(R.id.widget_budget_pct, "$pct%")
+                    views.setTextColor(R.id.widget_budget_pct, amountColor)
                 } else {
                     views.setTextViewText(R.id.widget_budget_label, "รายจ่ายวันนี้")
                     views.setTextViewText(R.id.widget_budget_amount, WidgetUpdater.formatBaht(spent))
@@ -133,8 +149,11 @@ class BudgetWidgetProvider : AppWidgetProvider() {
                         R.id.widget_budget_amount,
                         ContextCompat.getColor(context, R.color.widget_ink)
                     )
+                    views.setImageViewResource(R.id.widget_budget_mascot, R.drawable.ic_shiba_happy)
+                    views.setTextViewText(R.id.widget_budget_mood_text, "ตั้งงบต่อวันให้น้องหมาช่วยดูนะ")
                     views.setViewVisibility(R.id.widget_budget_progress_container, View.GONE)
                     views.setTextViewText(R.id.widget_budget_subtext, "แตะเพื่อตั้งงบใช้จ่ายต่อวัน")
+                    views.setTextViewText(R.id.widget_budget_pct, "")
                 }
             }
 
