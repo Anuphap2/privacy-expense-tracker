@@ -1,128 +1,182 @@
-import type { MonthlySummary } from "../types";
-import { formatBaht, formatNumber } from "../lib/format";
+import type { ReactNode } from "react";
+import { Pencil } from "lucide-react";
+import type { DailyBudgetSnapshot, MonthlySummary } from "../types";
+import { formatBahtShort, getCurrentMonthValue } from "../lib/format";
 import { DogMascot } from "./DogMascot";
 
 interface BalanceHeroProps {
+  month: string;
   summary: MonthlySummary;
+  snapshot: DailyBudgetSnapshot | null;
+  /** "today" answers "how much can I still spend", "month" answers "how is the month going". */
+  view: "today" | "month";
+  loading: boolean;
+  loadingBudget: boolean;
+  /** The month could not be loaded, so there is no total to show. */
+  unavailable: boolean;
   ocrProcessing: boolean;
-  compact?: boolean;
+  onEditBudget: () => void;
+  /** Phones run the green to the screen edges and let the list overlap it. */
+  fullBleed?: boolean;
+  topBar?: ReactNode;
 }
 
-export function BalanceHero({ summary, ocrProcessing, compact = false }: BalanceHeroProps) {
-  const isOverBudget = summary.balance < 0;
-  const hasIncome = summary.income > 0;
-  const spentPct = hasIncome ? Math.round((summary.expense / summary.income) * 100) : 0;
-  const overPct = hasIncome && summary.expense > summary.income ? Math.max(1, spentPct - 100) : 0;
+function Meter({ used, over, label }: { used: number; over: boolean; label: string }) {
+  const percent = Math.max(0, Math.min(100, used));
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(percent)}
+      className="h-2 w-full overflow-hidden rounded-full bg-[var(--hero-track)]"
+    >
+      <div
+        className="h-full rounded-full transition-[width] duration-300 ease-out"
+        style={{ width: `${percent}%`, background: over ? "var(--hero-over)" : "var(--action)" }}
+      />
+    </div>
+  );
+}
 
-  const mascotMood = ocrProcessing
-    ? "sniffing"
-    : isOverBudget
-      ? "worried"
-      : summary.balance > 0 && hasIncome
-        ? "proud"
-        : "happy";
+export function BalanceHero({
+  month,
+  summary,
+  snapshot,
+  view,
+  loading,
+  loadingBudget,
+  unavailable,
+  ocrProcessing,
+  onEditBudget,
+  fullBleed = false,
+  topBar,
+}: BalanceHeroProps) {
+  const isCurrentMonth = month === getCurrentMonthValue();
+  // Without budget data (offline, server error) fall back to the month total instead of waiting forever
+  const showToday = view === "today" && isCurrentMonth && (snapshot !== null || loadingBudget);
+  const budget = snapshot?.daily_budget ?? null;
+  const spentToday = snapshot?.today_expense ?? 0;
+  const remaining = budget !== null ? budget - spentToday : null;
+  const waiting = loading || (showToday && snapshot === null);
 
-  const balanceDisplay = isOverBudget
-    ? `-${formatBaht(Math.abs(summary.balance))}`
-    : formatBaht(summary.balance);
+  let headline: string;
+  let figure: number | null;
+  let isOver = false;
+  let detail: ReactNode = null;
 
-  const mascotCaption = ocrProcessing
-    ? "กำลังอ่านสลิปในเครื่องให้อยู่นะ..."
-    : summary.count === 0
-      ? "เดือนนี้ยังว่าง ส่งสลิปให้น้องหมาช่วยจดได้เลย"
-      : overPct > 0
-        ? `จ่ายเกินรายรับอยู่ ${overPct}% ค่อยๆ เบามือหน่อยนะ`
-        : hasIncome
-          ? `เหลือเก็บ ${100 - Math.min(100, spentPct)}% ของรายรับ เก่งมาก!`
-          : `จดไปแล้ว ${summary.count} รายการในเดือนนี้`;
+  if (showToday && budget !== null && remaining !== null) {
+    isOver = remaining < 0;
+    headline = isOver ? "วันนี้ใช้เกินไป" : "วันนี้ใช้ได้อีก";
+    figure = Math.abs(remaining);
+    detail = (
+      <>
+        <Meter
+          used={(spentToday / budget) * 100}
+          over={isOver}
+          label={`ใช้ไป ${formatBahtShort(spentToday)} จากงบ ${formatBahtShort(budget)}`}
+        />
+        <div className="mt-1 flex items-center justify-between gap-2">
+          <p className="text-[15px] text-[var(--hero-muted)]">
+            ใช้ไป {formatBahtShort(spentToday)} จากงบ {formatBahtShort(budget)}
+          </p>
+          <button type="button" onClick={onEditBudget} aria-label="แก้งบต่อวัน" className="icon-btn -mr-3">
+            <Pencil className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </>
+    );
+  } else if (showToday) {
+    headline = "วันนี้ใช้ไป";
+    figure = spentToday;
+    detail = (
+      <button
+        type="button"
+        onClick={onEditBudget}
+        className="btn bg-[var(--hero-raised)] text-[var(--hero-ink)] hover:opacity-90"
+      >
+        ตั้งงบต่อวัน
+      </button>
+    );
+  } else if (unavailable) {
+    headline = "ยังไม่รู้ยอดของเดือนนี้";
+    figure = null;
+  } else if (view === "month") {
+    isOver = summary.balance < 0;
+    headline = isOver ? "เดือนนี้ใช้เกินรายรับ" : "เดือนนี้เหลือ";
+    figure = Math.abs(summary.balance);
+    const spentShare = summary.income > 0 ? (summary.expense / summary.income) * 100 : null;
+    detail = (
+      <>
+        {spentShare !== null && (
+          <Meter
+            used={spentShare}
+            over={isOver}
+            label={`จ่ายไป ${Math.round(spentShare)}% ของรายรับ`}
+          />
+        )}
+        <p className={`mt-2 text-[15px] text-[var(--hero-muted)] ${fullBleed ? "pr-24" : ""}`}>
+          รับ {formatBahtShort(summary.income)}
+          <br />
+          จ่าย {formatBahtShort(summary.expense)}
+          {spentShare !== null && ` (${Math.round(spentShare)}%)`}
+        </p>
+      </>
+    );
+  } else {
+    headline = "ใช้ไปทั้งเดือน";
+    figure = summary.expense;
+    detail = (
+      <p className="text-[15px] text-[var(--hero-muted)]">
+        {summary.income > 0
+          ? `รับ ${formatBahtShort(summary.income)} ${summary.balance < 0 ? "ใช้เกิน" : "เหลือ"} ${formatBahtShort(Math.abs(summary.balance))}`
+          : `จดไว้ ${summary.count} รายการ`}
+      </p>
+    );
+  }
 
-  // Split bar cleanly at the 100% income line when over-budget
-  const baseIncomeWidthPct = overPct > 0 ? Math.max(20, Math.round((100 / spentPct) * 100)) : 0;
-  const overflowWidthPct = overPct > 0 ? 100 - baseIncomeWidthPct : 0;
+  const mood = ocrProcessing ? "sniffing" : isOver || unavailable ? "worried" : summary.count === 0 ? "sleepy" : "happy";
+  const showMonthLine = showToday && !waiting && !unavailable;
 
   return (
     <section
-      aria-label="สรุปยอดคงเหลือเดือนนี้"
-      className={compact ? "space-y-3" : "cozy-card space-y-3.5 rounded-2xl p-5"}
+      aria-label="สรุปยอดเงิน"
+      aria-busy={waiting}
+      className={`on-hero relative bg-[var(--hero)] text-[var(--hero-ink)] ${
+        fullBleed ? "px-5 pt-[env(safe-area-inset-top)] pb-12" : "overflow-hidden rounded-3xl p-5"
+      }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-[var(--text-muted)]">คงเหลือ</p>
+      {topBar}
+
+      <div className={fullBleed ? "pt-3" : ""}>
+        <p className="text-[15px] font-medium text-[var(--hero-muted)]">{headline}</p>
+        {waiting ? (
+          <div className="mt-2 mb-4 h-9 w-40 animate-pulse rounded-lg bg-[var(--hero-raised)]" />
+        ) : (
           <p
-            className={`tabular-nums mt-0.5 text-[30px] leading-tight font-extrabold tracking-tight sm:text-[32px] ${
-              isOverBudget ? "text-[var(--expense-over)]" : "text-[var(--text-ink)]"
+            className={`mb-3 text-[40px] leading-[1.2] font-bold tracking-tight break-words ${
+              isOver ? "text-[var(--hero-over)]" : ""
             }`}
           >
-            {balanceDisplay}
+            {figure === null ? "฿ –" : formatBahtShort(figure)}
           </p>
-          <div className="tabular-nums mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
-            <span className="text-[var(--income)]">รับ {formatNumber(summary.income)}</span>
-            <span className="text-[var(--text-muted)]">จ่าย {formatNumber(summary.expense)}</span>
-          </div>
-        </div>
-
-        <DogMascot mood={mascotMood} size={compact ? 58 : 64} className="shrink-0" />
+        )}
+        <div className={waiting ? "invisible" : ""}>{detail}</div>
       </div>
 
-      {/* Accurate spending-of-income bar (never shows misleading 53%/47% when over 100%) */}
-      {hasIncome ? (
-        <div className="space-y-1.5">
-          {overPct > 0 ? (
-            <>
-              <div
-                className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--bar-track)]"
-                role="progressbar"
-                aria-label={`ใช้ไป ${spentPct}% ของรายรับ (เกินรายรับ ${overPct}%)`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={100}
-              >
-                <div
-                  className="h-full bg-[var(--text-ink)] opacity-75 transition-[width] duration-300"
-                  style={{ width: `${baseIncomeWidthPct}%` }}
-                />
-                <div className="h-full w-0.5 shrink-0 bg-[var(--bg-surface)]" />
-                <div
-                  className="h-full bg-[var(--expense-over)] transition-[width] duration-300"
-                  style={{ width: `${overflowWidthPct}%` }}
-                />
-              </div>
-              <div className="tabular-nums flex items-center justify-between text-xs font-semibold">
-                <span className="text-[var(--expense-over)]">เกินรายรับ {overPct}%</span>
-                <span className="text-[var(--text-muted)]">ใช้ไป {spentPct}% ของรายรับ</span>
-              </div>
-            </>
-          ) : (
-            <>
-              <div
-                className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--bar-track)]"
-                role="progressbar"
-                aria-label={`ใช้ไป ${spentPct}% ของรายรับ`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.min(100, spentPct)}
-              >
-                <div
-                  className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
-                  style={{ width: `${Math.min(100, spentPct)}%` }}
-                />
-              </div>
-              <div className="tabular-nums flex items-center justify-between text-xs font-semibold">
-                <span className="text-[var(--accent-ink)]">ใช้ไป {spentPct}% ของรายรับ</span>
-                <span className="text-[var(--text-muted)]">เหลือเก็บ {100 - spentPct}%</span>
-              </div>
-            </>
-          )}
-        </div>
-      ) : (
-        <p className="text-xs font-medium text-[var(--text-muted)]">{mascotCaption}</p>
-      )}
-
-      {hasIncome && !compact && (
-        <p className="rounded-xl border border-[var(--border-bubble)] bg-[var(--bg-bubble)] px-3 py-2 text-xs font-medium text-[var(--text-ink)]">
-          {mascotCaption}
+      {showMonthLine && (
+        <p className={`mt-2 text-[15px] text-[var(--hero-muted)] pr-24`}>
+          ทั้งเดือนใช้ไป {formatBahtShort(summary.expense)}
         </p>
       )}
+
+      <DogMascot
+        mood={mood}
+        size={fullBleed ? 84 : 72}
+        peeking
+        className={`pointer-events-none absolute ${fullBleed ? "right-5 bottom-[21px]" : "right-5 -bottom-1"}`}
+      />
     </section>
   );
 }

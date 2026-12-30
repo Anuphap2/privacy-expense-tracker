@@ -1,23 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import {
+  ChartColumn,
   ChevronLeft,
   ChevronRight,
   FolderSync,
   ImagePlus,
-  Loader2,
   LogOut,
   Moon,
-  Plus,
+  PencilLine,
+  ReceiptText,
+  RefreshCw,
   Settings,
   Sun,
 } from "lucide-react";
 import {
   ApiError,
   createTransaction,
+  deleteAllTransactions,
   deleteTransaction,
+  fetchAnalytics,
   fetchAuthStatus,
+  fetchDailyBudget,
   fetchTransactions,
   logoutSession,
+  updateDailyBudget,
   updateTransaction,
 } from "./lib/api";
 import { lookupRememberedCategory } from "./lib/categoryMemory";
@@ -25,22 +31,29 @@ import {
   formatBaht,
   formatMonthLabel,
   getCurrentMonthValue,
+  getMonthOfIsoDate,
   shiftMonthValue,
 } from "./lib/format";
+import { getNativeApp, onNativeThemeChange } from "./lib/nativeApp";
 import { consumeSharedSlipsFromCache } from "./lib/shareTarget";
 import { isSupportedSlipImage, normalizeImageFile } from "./lib/folderWatcher";
 import { buildAutoTransactionNote, inferCategoryFromSlip } from "./lib/slipParser";
 import { openParallelOcrPool, prewarmSlipOcr } from "./lib/slipReader";
 import { applyTheme, loadInitialTheme, type ThemeMode } from "./lib/theme";
+import { useMediaQuery } from "./lib/useMediaQuery";
 import {
   isUncategorizedExpense,
+  type AnalyticsResponse,
   type CreateTransactionInput,
+  type DailyBudgetSnapshot,
   type MonthlySummary,
   type Transaction,
+  type TransactionsResponse,
   type UpdateTransactionInput,
 } from "./types";
 import { BalanceHero } from "./components/BalanceHero";
 import { CategoryBreakdown } from "./components/CategoryBreakdown";
+import { BudgetSheet } from "./components/DailyBudgetCard";
 import { DogMascot } from "./components/DogMascot";
 import {
   FolderWatcherPanel,
@@ -49,6 +62,7 @@ import {
 import { LoginScreen } from "./components/LoginScreen";
 import { QuickCategorizeModal } from "./components/QuickCategorizeModal";
 import { QuickEntryModal } from "./components/QuickEntryModal";
+import { SpendingCharts } from "./components/SpendingCharts";
 import { ToastContainer, type ToastItem, type ToastVariant } from "./components/ToastContainer";
 import { TransactionDetailModal } from "./components/TransactionDetailModal";
 import { TransactionList } from "./components/TransactionList";
@@ -66,6 +80,51 @@ function loadInitialAutoSave(): boolean {
   return true;
 }
 
+const REFRESH_AFTER_HIDDEN_MS = 60_000;
+const SIGNED_IN_STORAGE_KEY = "dogsearch-signed-in-v1";
+
+interface EarlyLoad {
+  month: string;
+  transactions: Promise<TransactionsResponse>;
+  budget: Promise<DailyBudgetSnapshot>;
+  analytics: Promise<AnalyticsResponse>;
+}
+
+/**
+ * On a device that was signed in last time, ask for this month's data together with the sign-in check
+ * instead of after it. The first screen then appears one round trip sooner.
+ */
+function startEarlyLoad(): EarlyLoad | null {
+  try {
+    if (window.localStorage.getItem(SIGNED_IN_STORAGE_KEY) !== "1") return null;
+  } catch {
+    return null;
+  }
+  const month = getCurrentMonthValue();
+  const load: EarlyLoad = {
+    month,
+    transactions: fetchTransactions(month),
+    budget: fetchDailyBudget(),
+    analytics: fetchAnalytics(Number.parseInt(month.slice(0, 4), 10), month),
+  };
+  // The normal load reports any problem
+  for (const request of [load.transactions, load.budget, load.analytics]) {
+    request.catch(() => {});
+  }
+  return load;
+}
+
+let earlyLoad = typeof window === "undefined" ? null : startEarlyLoad();
+
+function rememberSignedIn(signedIn: boolean): void {
+  try {
+    if (signedIn) window.localStorage.setItem(SIGNED_IN_STORAGE_KEY, "1");
+    else window.localStorage.removeItem(SIGNED_IN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const EMPTY_SUMMARY: MonthlySummary = {
   income: 0,
   expense: 0,
@@ -79,12 +138,20 @@ export function App() {
   );
   const [authConfigured, setAuthConfigured] = useState(true);
   const [month, setMonth] = useState<string>(() => getCurrentMonthValue());
+  const [analyticsYear, setAnalyticsYear] = useState<number>(() =>
+    Number.parseInt(getCurrentMonthValue().slice(0, 4), 10)
+  );
   const [theme, setTheme] = useState<ThemeMode>(() => loadInitialTheme());
   const [summary, setSummary] = useState<MonthlySummary>(EMPTY_SUMMARY);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loadingTx, setLoadingTx] = useState(false);
+  const [loadingTx, setLoadingTx] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [txError, setTxError] = useState<string | null>(null);
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<string | null>(null);
+  const [dailyBudgetSnapshot, setDailyBudgetSnapshot] = useState<DailyBudgetSnapshot | null>(null);
+  const [savingBudget, setSavingBudget] = useState(false);
+  const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(true);
 
   const [slipQueue, setSlipQueue] = useState<QueuedSlipItem[]>([]);
   const [autoSave, setAutoSave] = useState<boolean>(() => loadInitialAutoSave());
@@ -96,6 +163,9 @@ export function App() {
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const [isDraggingPage, setIsDraggingPage] = useState(false);
 
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const [view, setView] = useState<"home" | "summary">("home");
+  const [budgetOpen, setBudgetOpen] = useState(false);
   const [quickEntryOpen, setQuickEntryOpen] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [quickCategorizeOpen, setQuickCategorizeOpen] = useState(false);
@@ -106,8 +176,14 @@ export function App() {
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingTx, setDeletingTx] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const loadRequestRef = useRef(0);
+  const analyticsRequestRef = useRef(0);
+  /** Months already seen this session, kept in memory only: financial data is never written to disk here. */
+  const monthCacheRef = useRef(new Map<string, TransactionsResponse>());
+  const pendingAssignsRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
   const slipQueueRef = useRef<QueuedSlipItem[]>([]);
   slipQueueRef.current = slipQueue;
@@ -122,7 +198,7 @@ export function App() {
 
   const handleCancelOcr = useCallback(() => {
     ocrCancelRef.current = true;
-    setOcrStage("กำลังหยุด...");
+    setOcrStage("กำลังหยุด");
   }, []);
 
   const pushToast = useCallback((variant: ToastVariant, title: string, description?: string) => {
@@ -131,7 +207,7 @@ export function App() {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    const durationMs = variant === "error" || variant === "warning" ? 3800 : 2400;
+    const durationMs = variant === "error" || variant === "warning" ? 5000 : 2600;
     toastTimerRef.current = window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
       toastTimerRef.current = null;
@@ -157,27 +233,184 @@ export function App() {
     };
   }, []);
 
-  const loadMonthData = useCallback(async (targetMonth: string) => {
-    setLoadingTx(true);
-    setTxError(null);
-    try {
-      const data = await fetchTransactions(targetMonth);
-      setSummary(data.summary);
-      setTransactions(data.transactions);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setAuthState("unauthenticated");
-        return;
-      }
-      setTxError(err instanceof Error ? err.message : "โหลดรายการไม่สำเร็จ");
-    } finally {
-      setLoadingTx(false);
-    }
+  const signOutLocally = useCallback(() => {
+    monthCacheRef.current.clear();
+    earlyLoad = null;
+    rememberSignedIn(false);
+    setTransactions([]);
+    setSummary(EMPTY_SUMMARY);
+    setDailyBudgetSnapshot(null);
+    setAnalytics(null);
+    setAuthState("unauthenticated");
   }, []);
+
+  const loadBudgetAndAnalytics = useCallback(
+    async (targetYear: number, targetMonth: string, early: EarlyLoad | null = null) => {
+      const requestId = ++analyticsRequestRef.current;
+      setLoadingAnalytics(true);
+      try {
+        const [budgetRes, analyticsRes] = await Promise.all([
+          early?.budget ?? fetchDailyBudget(),
+          early?.analytics ?? fetchAnalytics(targetYear, targetMonth),
+        ]);
+        if (requestId !== analyticsRequestRef.current) return;
+        setDailyBudgetSnapshot(budgetRes);
+        setAnalytics(analyticsRes);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          signOutLocally();
+        } else if (requestId === analyticsRequestRef.current) {
+          setAnalytics((shown) =>
+            shown?.month === targetMonth && shown.year === targetYear ? shown : null
+          );
+        }
+      } finally {
+        if (requestId === analyticsRequestRef.current) {
+          setLoadingAnalytics(false);
+        }
+      }
+    },
+    [signOutLocally]
+  );
+
+  const showMonth = useCallback((data: TransactionsResponse) => {
+    setSummary(data.summary);
+    setTransactions(data.transactions);
+  }, []);
+
+  // silent: refresh after a save without swapping the list for a loading skeleton
+  const loadMonthData = useCallback(
+    async (targetMonth: string, silent = false, tellNativeApp = silent) => {
+      const requestId = ++loadRequestRef.current;
+      const cached = monthCacheRef.current.get(targetMonth);
+      if (!silent) {
+        if (cached) showMonth(cached);
+        setLoadingTx(!cached);
+        setRefreshing(true);
+        setTxError(null);
+      }
+      const early = earlyLoad?.month === targetMonth ? earlyLoad : null;
+      earlyLoad = null;
+      void loadBudgetAndAnalytics(Number.parseInt(targetMonth.slice(0, 4), 10), targetMonth, early);
+
+      try {
+        const data = await (early?.transactions ?? fetchTransactions(targetMonth));
+        // A newer request (e.g. the user moved to another month) owns the screen now
+        if (requestId !== loadRequestRef.current) return;
+        monthCacheRef.current.set(targetMonth, data);
+        showMonth(data);
+        setTxError(null);
+        if (tellNativeApp) {
+          getNativeApp()?.notifyDataChanged?.();
+        }
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          signOutLocally();
+          return;
+        }
+        if (requestId !== loadRequestRef.current) return;
+        const message = err instanceof Error ? err.message : "ลองใหม่อีกครั้ง";
+        if (cached || silent) {
+          pushToast("error", "อัปเดตรายการไม่ได้", message);
+        } else {
+          // Do not leave the previous month's total under this month's name
+          setSummary(EMPTY_SUMMARY);
+          setTransactions([]);
+          setTxError(message);
+        }
+      } finally {
+        if (requestId === loadRequestRef.current) {
+          setLoadingTx(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [loadBudgetAndAnalytics, pushToast, showMonth, signOutLocally]
+  );
+
+  const handleSaveDailyBudget = useCallback(
+    async (nextBudget: number | null): Promise<boolean> => {
+      setSavingBudget(true);
+      try {
+        const updated = await updateDailyBudget(nextBudget);
+        setDailyBudgetSnapshot(updated);
+        getNativeApp()?.notifyDataChanged?.();
+        pushToast(
+          "success",
+          nextBudget !== null
+            ? `ตั้งงบวันละ ${formatBaht(nextBudget)} แล้ว`
+            : "เลิกตั้งงบต่อวันแล้ว"
+        );
+        return true;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          signOutLocally();
+          return false;
+        }
+        pushToast("error", "บันทึกงบไม่สำเร็จ", err instanceof Error ? err.message : undefined);
+        return false;
+      } finally {
+        setSavingBudget(false);
+      }
+    },
+    [pushToast, signOutLocally]
+  );
+
+  const handleChangeAnalyticsYear = useCallback(
+    (nextYear: number) => {
+      setAnalyticsYear(nextYear);
+      void loadBudgetAndAnalytics(nextYear, month);
+    },
+    [loadBudgetAndAnalytics, month]
+  );
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
+
+  useEffect(() => onNativeThemeChange(setTheme), []);
+
+  // The Android app uploads in the background with this session
+  useEffect(() => {
+    if (authState === "authenticated") {
+      rememberSignedIn(true);
+      getNativeApp()?.signedIn();
+    }
+  }, [authState]);
+
+  // This page draws the bottom bar and the settings button, so the Android app can hide its own bar
+  useEffect(() => {
+    if (authState !== "checking") getNativeApp()?.webNavReady?.();
+  }, [authState]);
+
+  // The Android app calls this after saving in the background, so nothing on screen is lost to a reload
+  useEffect(() => {
+    if (authState !== "authenticated") return;
+    window.__dogsearchRefresh = () => void loadMonthData(month, true, false);
+    return () => {
+      delete window.__dogsearchRefresh;
+    };
+  }, [authState, loadMonthData, month]);
+
+  // Coming back to the app after a while: pick up anything saved elsewhere, and today's new budget
+  useEffect(() => {
+    if (authState !== "authenticated") return;
+    let hiddenAt = 0;
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+      } else if (hiddenAt > 0 && Date.now() - hiddenAt > REFRESH_AFTER_HIDDEN_MS) {
+        void loadMonthData(month, true, false);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, [authState, loadMonthData, month]);
+
+  const handleManualRefresh = useCallback(() => {
+    getNativeApp()?.refreshSync?.();
+    void loadMonthData(month, false);
+  }, [loadMonthData, month]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
@@ -189,10 +422,12 @@ export function App() {
       .then((res) => {
         if (!active) return;
         setAuthConfigured(res.configured);
+        if (!res.authenticated) earlyLoad = null;
         setAuthState(res.authenticated ? "authenticated" : "unauthenticated");
       })
       .catch(() => {
         if (!active) return;
+        earlyLoad = null;
         setAuthState("unauthenticated");
       });
     return () => {
@@ -203,6 +438,10 @@ export function App() {
   useEffect(() => {
     if (authState !== "authenticated") return;
     setActiveCategoryFilter(null);
+    const parsedYear = Number.parseInt(month.slice(0, 4), 10);
+    if (Number.isFinite(parsedYear)) {
+      setAnalyticsYear(parsedYear);
+    }
     void loadMonthData(month);
   }, [authState, month, loadMonthData]);
 
@@ -214,15 +453,45 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [authState]);
 
+  const handleDeleteAllTransactions = useCallback(async () => {
+    setDeletingAll(true);
+    try {
+      const result = await deleteAllTransactions();
+      getNativeApp()?.clearLocalSyncCache?.();
+      monthCacheRef.current.clear();
+      setSelectedTx(null);
+      setActiveCategoryFilter(null);
+      setTransactions([]);
+      setSummary(EMPTY_SUMMARY);
+      pushToast(
+        "success",
+        result.count > 0
+          ? `ลบข้อมูลทั้งหมดแล้ว ${result.count} รายการ`
+          : "ไม่มีรายการให้ลบแล้ว"
+      );
+      await loadMonthData(month, true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        signOutLocally();
+        return;
+      }
+      pushToast(
+        "error",
+        "ลบข้อมูลทั้งหมดไม่สำเร็จ",
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setDeletingAll(false);
+    }
+  }, [loadMonthData, month, pushToast, signOutLocally]);
+
   const handleLogout = useCallback(async () => {
     try {
       await logoutSession();
     } finally {
-      setTransactions([]);
-      setSummary(EMPTY_SUMMARY);
-      setAuthState("unauthenticated");
+      signOutLocally();
     }
-  }, []);
+  }, [signOutLocally]);
 
   const toggleAutoSave = useCallback(() => {
     setAutoSave((prev) => {
@@ -249,7 +518,7 @@ export function App() {
       ocrCancelRef.current = false;
       setOcrProcessing(true);
       setOcrPercent(4);
-      setOcrStage("กำลังเตรียมตัวอ่านสลิป...");
+      setOcrStage("กำลังอ่านสลิป");
       setDuplicateWarning(null);
 
       let queuedCount = 0;
@@ -262,17 +531,16 @@ export function App() {
       let lastSavedLabel: string | null = null;
       let wasCancelled = false;
 
-      const pool = await openParallelOcrPool(images.length);
+      const pool = openParallelOcrPool(images.length);
       let nextIndex = 0;
 
-      const processSingleImage = async (index: number, slot: number) => {
+      const processSingleImage = async (index: number) => {
         const file = images[index];
         const previewUrl = URL.createObjectURL(file);
 
         try {
           const parsed = await pool.readSlip(
             file,
-            slot,
             images.length === 1
               ? ({ percent, stage }) => {
                   setOcrPercent(percent);
@@ -283,7 +551,7 @@ export function App() {
 
           if (autoSave && parsed.amount !== null && parsed.amount > 0) {
             if (images.length === 1) {
-              setOcrStage("กำลังบันทึก...");
+              setOcrStage("กำลังบันทึก");
             }
             const autoNote = buildAutoTransactionNote(
               parsed.recipientName,
@@ -291,8 +559,9 @@ export function App() {
               parsed.bankName
             );
             // Recall user's remembered category for this recipient first before keyword inference
+            const remembered = lookupRememberedCategory(autoNote);
             const category =
-              lookupRememberedCategory(autoNote) ??
+              remembered ??
               inferCategoryFromSlip(
                 parsed.rawText,
                 parsed.recipientName ?? parsed.suggestedNote
@@ -306,6 +575,7 @@ export function App() {
                 note: autoNote,
                 slip_hash: parsed.slipHash,
                 transaction_date: parsed.transactionDate,
+                category_confirmed: remembered !== null,
               });
               URL.revokeObjectURL(previewUrl);
               savedCount += 1;
@@ -315,16 +585,13 @@ export function App() {
               const createdMs = new Date(created.transaction_date).getTime();
               if (createdMs >= latestSavedMs) {
                 latestSavedMs = createdMs;
-                const txBangkok = new Date(createdMs + 7 * 60 * 60 * 1000);
-                latestSavedMonth = `${txBangkok.getUTCFullYear()}-${String(
-                  txBangkok.getUTCMonth() + 1
-                ).padStart(2, "0")}`;
+                latestSavedMonth = getMonthOfIsoDate(created.transaction_date);
               }
               return;
             } catch (saveErr) {
               if (saveErr instanceof ApiError && saveErr.status === 401) {
                 URL.revokeObjectURL(previewUrl);
-                setAuthState("unauthenticated");
+                signOutLocally();
                 ocrCancelRef.current = true;
                 return;
               }
@@ -351,24 +618,18 @@ export function App() {
         } finally {
           completedCount += 1;
           if (images.length > 1) {
-            setBatchStatusText(`อ่านแล้ว ${completedCount}/${images.length} ใบ`);
+            setBatchStatusText(`อ่านแล้ว ${completedCount} จาก ${images.length} ใบ`);
             setOcrPercent(Math.round((completedCount / images.length) * 100));
-            setOcrStage(
-              pool.concurrency > 1 ? `อ่านพร้อมกัน ${pool.concurrency} ใบ` : "กำลังอ่านสลิป..."
-            );
           }
         }
       };
 
       try {
         if (images.length > 1) {
-          setBatchStatusText(`อ่านแล้ว 0/${images.length} ใบ`);
-          setOcrStage(
-            pool.concurrency > 1 ? `อ่านพร้อมกัน ${pool.concurrency} ใบ` : "กำลังอ่านสลิป..."
-          );
+          setBatchStatusText(`อ่านแล้ว 0 จาก ${images.length} ใบ`);
         }
 
-        const runWorkerSlot = async (slot: number) => {
+        const runWorkerSlot = async () => {
           while (true) {
             if (ocrCancelRef.current) {
               wasCancelled = true;
@@ -377,19 +638,19 @@ export function App() {
             const idx = nextIndex;
             if (idx >= images.length) break;
             nextIndex += 1;
-            await processSingleImage(idx, slot);
+            await processSingleImage(idx);
           }
         };
 
         await Promise.all(
-          Array.from({ length: pool.concurrency }, (_, slot) => runWorkerSlot(slot))
+          Array.from({ length: pool.concurrency }, () => runWorkerSlot())
         );
 
         if (savedCount > 0) {
           if (latestSavedMonth && latestSavedMonth !== month) {
             setMonth(latestSavedMonth);
           } else {
-            await loadMonthData(month);
+            await loadMonthData(month, true);
           }
         }
 
@@ -421,18 +682,22 @@ export function App() {
           pushToast(
             "info",
             autoSave ? `อ่านยอดไม่ได้ ${queuedCount} ใบ` : `พร้อมบันทึก ${queuedCount} ใบ`,
-            "ตรวจสอบแล้วกดบันทึกด้านล่าง"
+            "ดูแล้วกดบันทึกได้เลย"
           );
         }
+        if (queuedCount > 0) {
+          setView("home");
+          window.scrollTo({ top: 0 });
+        }
       } finally {
-        await pool.releaseBurstWorkers();
+        await pool.release();
         setOcrProcessing(false);
         setOcrPercent(0);
         setOcrStage("");
         setBatchStatusText(null);
       }
     },
-    [autoSave, loadMonthData, month, pushToast]
+    [autoSave, loadMonthData, month, pushToast, signOutLocally]
   );
 
   // Consume shared images from PWA Web Share Target (?shared=true) ONLY once authenticated
@@ -462,6 +727,7 @@ export function App() {
         quickEntryOpen ||
         foldersOpen ||
         quickCategorizeOpen ||
+        budgetOpen ||
         ocrProcessing
       ) {
         return;
@@ -497,6 +763,7 @@ export function App() {
     quickEntryOpen,
     foldersOpen,
     quickCategorizeOpen,
+    budgetOpen,
     ocrProcessing,
     handleFilesSelected,
   ]);
@@ -537,20 +804,16 @@ export function App() {
         created.note || created.category
       );
 
-      const txBangkok = new Date(new Date(created.transaction_date).getTime() + 7 * 60 * 60 * 1000);
-      const txMonth = `${txBangkok.getUTCFullYear()}-${String(txBangkok.getUTCMonth() + 1).padStart(
-        2,
-        "0"
-      )}`;
+      const txMonth = getMonthOfIsoDate(created.transaction_date);
       if (txMonth !== month) {
         setMonth(txMonth);
       } else {
-        await loadMonthData(month);
+        await loadMonthData(month, true);
       }
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setAuthState("unauthenticated");
+        signOutLocally();
         return false;
       }
       if (err instanceof ApiError && err.status === 409) {
@@ -571,10 +834,10 @@ export function App() {
       await updateTransaction(id, input);
       setSelectedTx(null);
       pushToast("success", "บันทึกการแก้ไขแล้ว");
-      await loadMonthData(month);
+      await loadMonthData(month, true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setAuthState("unauthenticated");
+        signOutLocally();
         return;
       }
       pushToast("error", "แก้ไขไม่สำเร็จ", err instanceof Error ? err.message : undefined);
@@ -589,10 +852,10 @@ export function App() {
       await deleteTransaction(id);
       setSelectedTx(null);
       pushToast("success", "ลบรายการแล้ว");
-      await loadMonthData(month);
+      await loadMonthData(month, true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setAuthState("unauthenticated");
+        signOutLocally();
         return;
       }
       pushToast("error", "ลบไม่สำเร็จ", err instanceof Error ? err.message : undefined);
@@ -601,23 +864,41 @@ export function App() {
     }
   }
 
+  // The new category shows at once and is saved behind the scenes, so sorting many items stays quick.
   async function handleQuickAssignCategory(txIds: string[], category: string) {
+    const ids = new Set(txIds);
+    loadRequestRef.current += 1;
+    pendingAssignsRef.current += 1;
+    setLoadingTx(false);
+    setRefreshing(false);
+    setTransactions((prev) =>
+      prev.map((tx) => (ids.has(tx.id) ? { ...tx, category, category_confirmed: 1 } : tx))
+    );
     try {
-      await Promise.all(txIds.map((id) => updateTransaction(id, { category })));
-      pushToast(
-        "success",
-        txIds.length > 1
-          ? `จัดเป็น "${category}" แล้ว ${txIds.length} รายการ`
-          : `จัดเป็น "${category}" แล้ว`
-      );
-      await loadMonthData(month);
+      await Promise.all(txIds.map((id) => updateTransaction(id, { category, category_confirmed: true })));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setAuthState("unauthenticated");
+        signOutLocally();
         return;
       }
       pushToast("error", "จัดหมวดไม่สำเร็จ", err instanceof Error ? err.message : undefined);
+    } finally {
+      pendingAssignsRef.current -= 1;
+      if (pendingAssignsRef.current === 0) {
+        void loadMonthData(month, true);
+      }
     }
+  }
+
+  function handleSelectBreakdownCategory(category: string | null) {
+    setActiveCategoryFilter(category);
+    if (!isDesktop && category !== null) setView("home");
+    window.scrollTo({ top: 0 });
+  }
+
+  function switchView(next: "home" | "summary") {
+    setView(next);
+    window.scrollTo({ top: 0 });
   }
 
   function handlePageDragEnter(event: DragEvent<HTMLDivElement>) {
@@ -652,11 +933,12 @@ export function App() {
 
   if (authState === "checking") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-muted)]">
-        <div className="flex flex-col items-center gap-3">
-          <DogMascot mood="sniffing" size={56} />
-          <p className="text-sm font-medium">กำลังตรวจสอบสิทธิ์...</p>
-        </div>
+      <div
+        role="status"
+        aria-label="กำลังเปิดแอพ"
+        className="flex min-h-dvh items-center justify-center bg-[var(--hero)]"
+      >
+        <DogMascot mood="happy" size={96} />
       </div>
     );
   }
@@ -672,80 +954,198 @@ export function App() {
     );
   }
 
-  const ocrProgressBanner = ocrProcessing ? (
-    <div
-      className="cozy-card rounded-2xl px-4 py-3.5"
-      aria-live="polite"
-    >
-      <div className="flex items-center justify-between gap-2 text-sm">
-        <span className="inline-flex min-w-0 items-center gap-2 font-semibold text-[var(--text-ink)]">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--accent-text)]" aria-hidden="true" />
-          <span className="truncate">
-            {batchStatusText ? `${batchStatusText} (${ocrStage})` : ocrStage}
-          </span>
-        </span>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="tabular-nums text-xs font-bold text-[var(--accent-text)]">
-            {ocrPercent}%
-          </span>
-          {batchStatusText && (
-            <button
-              type="button"
-              onClick={handleCancelOcr}
-              className="inline-flex h-11 items-center rounded-xl border border-[var(--expense-over)]/40 bg-[var(--expense-tint)] px-3 text-xs font-bold text-[var(--expense-ink)]"
-            >
-              หยุด
-            </button>
-          )}
-        </div>
-      </div>
-      <div
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={ocrPercent}
-        aria-label="ความคืบหน้าการอ่านสลิป"
-        className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[var(--bar-track)]"
+  const nativeApp = getNativeApp();
+  // An older Android app keeps its own bottom bar, which already has a settings tab
+  const showSettings = !nativeApp || Boolean(nativeApp.webNavReady);
+  const openSettings = () => {
+    if (nativeApp) nativeApp.openAutoSync();
+    else setFoldersOpen(true);
+  };
+  const pickSlips = () => slipInputRef.current?.click();
+
+  const monthSwitcher = (
+    <div className="flex items-center">
+      <button
+        type="button"
+        onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
+        aria-label="เดือนก่อนหน้า"
+        className="icon-btn"
       >
-        <div
-          className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-150"
-          style={{ width: `${Math.max(8, Math.min(100, ocrPercent))}%` }}
-        />
-      </div>
+        <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+      </button>
+      <h2 className="min-w-32 text-center text-[17px] font-semibold" aria-live="polite">
+        {formatMonthLabel(month)}
+      </h2>
+      <button
+        type="button"
+        onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
+        aria-label="เดือนถัดไป"
+        className="icon-btn"
+      >
+        <ChevronRight className="h-5 w-5" aria-hidden="true" />
+      </button>
     </div>
-  ) : null;
+  );
 
-  const reconnectFolderBanner =
-    pendingFolders.length > 0 ? (
-      <button
-        type="button"
-        onClick={() => setFolderReconnectTrigger((n) => n + 1)}
-        className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--accent-text)]/40 bg-[var(--accent-tint)] px-3.5 py-2.5 text-left text-[var(--accent-ink)] transition-opacity hover:opacity-90"
-      >
-        <span className="flex items-center gap-2 text-xs font-bold">
-          <FolderSync className="h-4 w-4 shrink-0" aria-hidden="true" />
-          โฟลเดอร์ {pendingFolders.map((f) => f.label).join(", ")} รอแตะเพื่อเฝ้าดูต่อ
-        </span>
-        <span className="shrink-0 rounded-lg bg-[var(--accent)] px-2.5 py-1 text-xs font-bold text-[#FFFFFF]">
-          เปิดเฝ้าดูต่อ
-        </span>
-      </button>
-    ) : null;
+  const refreshButton = (
+    <button
+      type="button"
+      disabled={refreshing}
+      onClick={handleManualRefresh}
+      aria-label="โหลดรายการใหม่"
+      className="icon-btn"
+    >
+      <RefreshCw className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
+    </button>
+  );
 
-  const uncategorizedBanner =
-    uncategorizedItems.length > 0 ? (
-      <button
-        type="button"
-        onClick={() => setQuickCategorizeOpen(true)}
-        className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--warn-border)] bg-[var(--warn-tint)] px-3.5 py-2.5 text-left text-[var(--warn)] transition-opacity hover:opacity-90"
-      >
-        <span className="flex items-center gap-2 text-xs font-bold">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warn)]" aria-hidden="true" />
-          รอจัดหมวด {uncategorizedItems.length} รายการ (แตะจัดหมวดไว)
-        </span>
-        <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+  const hero = (
+    <BalanceHero
+      month={month}
+      summary={summary}
+      snapshot={dailyBudgetSnapshot}
+      view={!isDesktop && view === "summary" ? "month" : "today"}
+      loading={loadingTx}
+      loadingBudget={loadingAnalytics}
+      unavailable={txError !== null}
+      ocrProcessing={ocrProcessing}
+      onEditBudget={() => setBudgetOpen(true)}
+      fullBleed={!isDesktop}
+      topBar={
+        isDesktop ? undefined : (
+          <div className="-mx-3 flex items-center justify-between pt-1.5">
+            {monthSwitcher}
+            {refreshButton}
+          </div>
+        )
+      }
+    />
+  );
+
+  const notices = (
+    <div className="space-y-2 px-4 empty:hidden lg:px-5 [&:not(:empty)]:pb-3">
+      {ocrProcessing && (
+        <div className="rounded-2xl bg-[var(--accent-tint)] px-4 py-3 text-[var(--accent-ink)]" aria-live="polite">
+          <div className="flex min-h-7 items-center justify-between gap-3 text-[15px]">
+            <span className="min-w-0 truncate font-semibold">{batchStatusText ?? ocrStage}</span>
+            {batchStatusText && (
+              <button
+                type="button"
+                onClick={handleCancelOcr}
+                className="btn -my-2 bg-[var(--bg-surface)] text-[var(--text-ink)]"
+              >
+                หยุด
+              </button>
+            )}
+          </div>
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={ocrPercent}
+            aria-label="ความคืบหน้าการอ่านสลิป"
+            className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]"
+          >
+            <div
+              className="h-full rounded-full bg-[var(--accent-text)] transition-[width] duration-200 ease-out"
+              style={{ width: `${Math.max(6, Math.min(100, ocrPercent))}%` }}
+            />
+          </div>
+        </div>
+      )}
+      {pendingFolders.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setFolderReconnectTrigger((n) => n + 1)}
+          className="flex min-h-12 w-full items-center gap-3 rounded-2xl bg-[var(--accent-tint)] px-4 py-2.5 text-left text-[15px] text-[var(--accent-ink)]"
+        >
+          <FolderSync className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            แตะเพื่อเฝ้าโฟลเดอร์ {pendingFolders.map((folder) => folder.label).join(", ")} ต่อ
+          </span>
+          <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
+        </button>
+      )}
+      {uncategorizedItems.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setQuickCategorizeOpen(true)}
+          className="flex min-h-12 w-full items-center gap-3 rounded-2xl bg-[var(--warn-tint)] px-4 py-2.5 text-left text-[15px] font-medium text-[var(--warn)] transition-opacity hover:opacity-90"
+        >
+          <span className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full bg-[var(--action)] px-1.5 font-semibold text-[var(--action-ink)]">
+            {uncategorizedItems.length}
+          </span>
+          <span className="flex-1">รายการรอเลือกหมวด</span>
+          <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+
+  const ledger = (
+    <>
+      {notices}
+      {activeSlip && (
+        <VerificationForm
+          activeSlip={activeSlip}
+          queueCount={slipQueue.length}
+          submitting={submittingForm}
+          duplicateWarning={duplicateWarning}
+          onSubmit={handleCreateTransaction}
+          onSkipSlip={removeHeadSlip}
+          onClearAllSlips={clearAllSlips}
+        />
+      )}
+      <TransactionList
+        key={month}
+        transactions={transactions}
+        loading={loadingTx}
+        error={txError}
+        activeCategoryFilter={activeCategoryFilter}
+        stickyTop={isDesktop ? "64px" : "env(safe-area-inset-top, 0px)"}
+        onChangeCategoryFilter={setActiveCategoryFilter}
+        onRetry={() => void loadMonthData(month)}
+        onSelectTransaction={setSelectedTx}
+      />
+    </>
+  );
+
+  const retryInsights = () => {
+    if (txError === null) {
+      void loadBudgetAndAnalytics(analyticsYear, month);
+      return;
+    }
+    setAnalyticsYear(Number.parseInt(month.slice(0, 4), 10));
+    void loadMonthData(month);
+  };
+
+  const insights = !loadingAnalytics && analytics === null ? (
+    <div role="alert" className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+      <DogMascot mood="worried" size={72} />
+      <p className="text-[17px] font-semibold">โหลดสรุปไม่ได้</p>
+      <button type="button" onClick={retryInsights} className="btn btn-quiet">
+        <RefreshCw className="h-4 w-4" aria-hidden="true" />
+        ลองใหม่
       </button>
-    ) : null;
+    </div>
+  ) : (
+    <div className="space-y-6">
+      <SpendingCharts
+        analytics={analytics}
+        loading={loadingAnalytics}
+        dailyBudget={dailyBudgetSnapshot?.daily_budget ?? null}
+        selectedYear={analyticsYear}
+        selectedMonth={month}
+        onChangeYear={handleChangeAnalyticsYear}
+        onSelectMonth={setMonth}
+      />
+      <CategoryBreakdown
+        transactions={transactions}
+        activeCategory={activeCategoryFilter}
+        onSelectCategory={handleSelectBreakdownCategory}
+      />
+    </div>
+  );
 
   return (
     <div
@@ -757,9 +1157,8 @@ export function App() {
       }}
       onDragLeave={handlePageDragLeave}
       onDrop={handlePageDrop}
-      className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-ink)] transition-colors"
+      className="min-h-dvh"
     >
-      {/* Hidden shared file picker triggered by both Mobile bottom bar & Desktop sidebar */}
       <input
         ref={slipInputRef}
         type="file"
@@ -777,203 +1176,160 @@ export function App() {
         }}
         className="sr-only"
         id="slip-file-input"
+        tabIndex={-1}
+        aria-label="เลือกรูปสลิป"
       />
 
-      {/* Full-page Drag & Drop overlay (replaces bulky dashed box) */}
       {isDraggingPage && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-6">
-          <div className="cozy-card flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed border-[var(--accent-text)] px-8 py-8 text-center">
-            <DogMascot mood="sniffing" size={76} />
-            <p className="text-base font-bold text-[var(--text-ink)]">
-              ปล่อยรูปสลิปตรงนี้ได้เลย!
-            </p>
-            <p className="text-xs text-[var(--text-muted)]">
-              น้องหมาจะอ่านบนเครื่องแล้วบันทึกให้อัตโนมัติ
-            </p>
+          <div className="panel flex flex-col items-center gap-3 px-10 py-8 text-center">
+            <DogMascot mood="sniffing" size={88} />
+            <p className="text-[17px] font-semibold">ปล่อยรูปสลิปตรงนี้ได้เลย</p>
           </div>
         </div>
       )}
 
-      {/* Responsive Header: Compact Month + Settings on Mobile; Full Brand + Month + Controls on Desktop */}
-      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-2 px-4 sm:px-6">
-          {/* Left: Brand on Desktop, Month Switcher on Mobile */}
-          <div className="flex items-center gap-2">
-            <div className="hidden items-center gap-2.5 lg:flex">
-              <DogMascot mood={ocrProcessing ? "sniffing" : "happy"} size={36} />
-              <h1 className="font-brand text-lg font-extrabold tracking-tight text-[var(--text-ink)]">
-                DogSearch
-              </h1>
+      {isDesktop ? (
+        <>
+          <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+            <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6">
+              <div className="flex items-center gap-2.5">
+                <DogMascot mood={ocrProcessing ? "sniffing" : "happy"} size={38} />
+                <h1 className="text-[17px] font-bold">DogSearch</h1>
+              </div>
+              {monthSwitcher}
+              <div className="flex items-center gap-1">
+                {refreshButton}
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  aria-label={theme === "dark" ? "ใช้ธีมสว่าง" : "ใช้ธีมมืด"}
+                  className="icon-btn"
+                >
+                  {theme === "dark" ? (
+                    <Sun className="h-5 w-5" aria-hidden="true" />
+                  ) : (
+                    <Moon className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </button>
+                {showSettings && (
+                  <button
+                    type="button"
+                    onClick={openSettings}
+                    aria-label={
+                      activeFolderCount > 0 ? `ตั้งค่า กำลังเฝ้า ${activeFolderCount} โฟลเดอร์` : "ตั้งค่า"
+                    }
+                    className="icon-btn relative"
+                  >
+                    <Settings className="h-5 w-5" aria-hidden="true" />
+                    {activeFolderCount > 0 && (
+                      <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full border-2 border-[var(--bg-surface)] bg-[var(--accent-text)]" />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  aria-label="ออกจากระบบ"
+                  className="icon-btn"
+                >
+                  <LogOut className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
+          </header>
 
-            <div className="flex items-center gap-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 lg:ml-3">
-              <button
-                type="button"
-                onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
-                aria-label="เดือนก่อนหน้า"
-                className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)] lg:h-9 lg:w-9"
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <span className="px-1.5 text-sm font-bold text-[var(--text-ink)]">
-                {formatMonthLabel(month)}
-              </span>
-              <button
-                type="button"
-                onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
-                aria-label="เดือนถัดไป"
-                className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)] lg:h-9 lg:w-9"
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+          <main className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-6 px-6 py-6">
+            <div className="panel pt-4 pb-3">{ledger}</div>
+            <aside className="space-y-4">
+              {hero}
+              <div className="grid grid-cols-2 gap-3">
+                <button type="button" disabled={ocrProcessing} onClick={pickSlips} className="btn btn-action">
+                  <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                  เพิ่มสลิป
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickEntryOpen(true)}
+                  className="btn min-h-12 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]"
+                >
+                  <PencilLine className="h-5 w-5" aria-hidden="true" />
+                  จดเอง
+                </button>
+              </div>
+              <p className="text-center text-[13px] text-[var(--text-muted)]">
+                ลากรูปสลิปมาวางหรือกด Ctrl+V ก็ได้
+              </p>
+              <div className="panel p-5">{insights}</div>
+            </aside>
+          </main>
+        </>
+      ) : (
+        <>
+          <main className="flex min-h-dvh flex-col bg-[var(--bg-surface)] pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+            <h1 className="sr-only">DogSearch</h1>
+            {hero}
+            <div className="relative z-10 -mt-6 flex-1 rounded-t-3xl bg-[var(--bg-surface)] pt-4">
+              {view === "home" ? ledger : <div className="px-4">{insights}</div>}
             </div>
-          </div>
+          </main>
 
-          {/* Right: Single Settings button on Mobile; Hint + Theme + Folder + Logout on Desktop */}
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden text-xs text-[var(--text-muted)] xl:inline">
-              ลากสลิปวางได้ทั้งหน้า หรือกด Ctrl+V
-            </span>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === "dark" ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}
-              title={theme === "dark" ? "ธีมสว่าง" : "ธีมมืด"}
-              className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)] lg:flex"
-            >
-              {theme === "dark" ? (
-                <Sun className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Moon className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setFoldersOpen(true)}
-              className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs font-semibold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
-            >
-              <Settings className="h-4 w-4 shrink-0 text-[var(--text-muted)] lg:hidden" aria-hidden="true" />
-              <FolderSync className="hidden h-4 w-4 shrink-0 text-[var(--text-muted)] lg:block" aria-hidden="true" />
-              <span className="lg:hidden">ตั้งค่า</span>
-              <span className="hidden lg:inline">โฟลเดอร์</span>
-              {activeFolderCount > 0 && (
-                <span
-                  aria-label={`กำลังเฝ้าดู ${activeFolderCount} โฟลเดอร์`}
-                  className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-text)]"
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              aria-label="ออกจากระบบ"
-              title="ออกจากระบบ"
-              className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] transition-colors hover:bg-[var(--expense-tint)] hover:text-[var(--expense-ink)] lg:flex"
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content: Mobile stacks balance -> uncategorized -> search -> today; Desktop is 2-column (Left List, Right Sticky Summary) */}
-      <main className="mx-auto max-w-5xl px-4 pt-4 pb-28 sm:px-6 lg:py-6 lg:pb-16">
-        <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr] lg:items-start lg:gap-6">
-          {/* Mobile-only compact Balance Hero at very top (zero card border clutter so first transaction appears above the fold!) */}
-          <div className="lg:hidden">
-            <BalanceHero summary={summary} ocrProcessing={ocrProcessing} compact />
-          </div>
-
-          {/* Left Column (Desktop) / Main Flow (Mobile): Folder Reconnect + Uncategorized + OCR Progress + Verification + Day-Grouped List */}
-          <div className="space-y-3.5">
-            {reconnectFolderBanner}
-            {uncategorizedBanner}
-            {ocrProgressBanner}
-
-            {activeSlip && (
-              <VerificationForm
-                activeSlip={activeSlip}
-                queueCount={slipQueue.length}
-                submitting={submittingForm}
-                duplicateWarning={duplicateWarning}
-                onSubmit={handleCreateTransaction}
-                onSkipSlip={removeHeadSlip}
-                onClearAllSlips={clearAllSlips}
+          <nav
+            aria-label="เมนูหลัก"
+            className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
+          >
+            <div className="mx-auto flex max-w-lg items-end px-1 pt-1.5 pb-1.5">
+              <NavButton
+                label="รายการ"
+                active={view === "home"}
+                onClick={() => switchView("home")}
+                icon={<ReceiptText className="h-[22px] w-[22px]" aria-hidden="true" />}
               />
-            )}
-
-            <TransactionList
-              month={month}
-              transactions={transactions}
-              loading={loadingTx}
-              error={txError}
-              activeCategoryFilter={activeCategoryFilter}
-              onChangeCategoryFilter={setActiveCategoryFilter}
-              onRetry={() => void loadMonthData(month)}
-              onSelectTransaction={(tx) => setSelectedTx(tx)}
-            />
-          </div>
-
-          {/* Right Column (Desktop Sticky): Balance Hero + Primary Actions + Category Breakdown */}
-          <aside className="hidden space-y-4 lg:sticky lg:top-20 lg:block">
-            <BalanceHero summary={summary} ocrProcessing={ocrProcessing} />
-
-            <div className="grid grid-cols-2 gap-2.5">
+              <NavButton
+                label="สรุป"
+                active={view === "summary"}
+                onClick={() => switchView("summary")}
+                icon={<ChartColumn className="h-[22px] w-[22px]" aria-hidden="true" />}
+              />
               <button
                 type="button"
                 disabled={ocrProcessing}
-                onClick={() => slipInputRef.current?.click()}
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[#FFFFFF] shadow-[0_2px_0_#135232] transition-all hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                onClick={pickSlips}
+                className="group flex min-w-0 flex-1 flex-col items-center gap-0.5 text-[12px] font-semibold disabled:opacity-50"
               >
-                <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span
+                  className="-mt-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--action)] text-[var(--action-ink)] transition-transform group-active:scale-95"
+                  style={{ boxShadow: "var(--lift-shadow)" }}
+                >
+                  <ImagePlus className="h-6 w-6" aria-hidden="true" />
+                </span>
                 เพิ่มสลิป
               </button>
-              <button
-                type="button"
+              <NavButton
+                label="จดเอง"
                 onClick={() => setQuickEntryOpen(true)}
-                className="inline-flex h-12 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 text-sm font-bold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
-              >
-                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                จดเอง
-              </button>
+                icon={<PencilLine className="h-[22px] w-[22px]" aria-hidden="true" />}
+              />
+              {showSettings && (
+                <NavButton
+                  label="ตั้งค่า"
+                  onClick={openSettings}
+                  icon={<Settings className="h-[22px] w-[22px]" aria-hidden="true" />}
+                />
+              )}
             </div>
+          </nav>
+        </>
+      )}
 
-            <CategoryBreakdown
-              transactions={transactions}
-              activeCategory={activeCategoryFilter}
-              onSelectCategory={setActiveCategoryFilter}
-            />
-          </aside>
-        </div>
-      </main>
+      <BudgetSheet
+        open={budgetOpen}
+        dailyBudget={dailyBudgetSnapshot?.daily_budget ?? null}
+        saving={savingBudget}
+        onClose={() => setBudgetOpen(false)}
+        onSaveBudget={handleSaveDailyBudget}
+      />
 
-      {/* Mobile Sticky Bottom Bar (min 48px primary & secondary buttons) */}
-      <div className="fixed right-0 bottom-0 left-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-4 py-3 backdrop-blur-xs lg:hidden">
-        <div className="mx-auto flex max-w-lg items-center gap-2.5">
-          <button
-            type="button"
-            disabled={ocrProcessing}
-            onClick={() => slipInputRef.current?.click()}
-            className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[#FFFFFF] shadow-[0_2px_0_#135232] transition-all hover:bg-[var(--accent-hover)] disabled:opacity-50"
-          >
-            <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
-            เพิ่มสลิป
-          </button>
-          <button
-            type="button"
-            onClick={() => setQuickEntryOpen(true)}
-            className="inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-5 text-sm font-bold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
-          >
-            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-            จดเอง
-          </button>
-        </div>
-      </div>
-
-      {/* Modals & Sheets */}
       <QuickEntryModal
         open={quickEntryOpen}
         submitting={submittingForm}
@@ -985,7 +1341,7 @@ export function App() {
         open={quickCategorizeOpen}
         uncategorizedItems={uncategorizedItems}
         onClose={() => setQuickCategorizeOpen(false)}
-        onAssignCategory={handleQuickAssignCategory}
+        onAssignCategory={(ids, category) => void handleQuickAssignCategory(ids, category)}
       />
 
       <FolderWatcherPanel
@@ -993,6 +1349,8 @@ export function App() {
         onClose={() => setFoldersOpen(false)}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onDeleteAllTransactions={handleDeleteAllTransactions}
+        deletingAll={deletingAll}
         onLogout={() => void handleLogout()}
         ocrProcessing={ocrProcessing}
         autoSave={autoSave}
@@ -1013,12 +1371,31 @@ export function App() {
         onDelete={handleDeleteTransaction}
       />
 
-      <ToastContainer
-        toasts={toasts}
-        avoidBottom={true}
-        onDismiss={dismissToast}
-      />
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
+  );
+}
+
+interface NavButtonProps {
+  label: string;
+  icon: ReactNode;
+  active?: boolean;
+  onClick: () => void;
+}
+
+function NavButton({ label, icon, active = false, onClick }: NavButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={`flex min-h-13 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-[12px] transition-colors ${
+        active ? "font-semibold text-[var(--accent-text)]" : "font-medium text-[var(--text-muted)]"
+      }`}
+    >
+      {icon}
+      {label}
+    </button>
   );
 }
 

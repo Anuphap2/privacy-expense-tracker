@@ -1,4 +1,4 @@
-const SHELL_CACHE = "dogsearch-shell-v18";
+const SHELL_CACHE = "dogsearch-shell-v19";
 const OCR_CACHE = "dogsearch-ocr-v1";
 const SHARE_CACHE = "slip-share-target-v1";
 const SHARE_INDEX_URL = "/__shared_slips_index__.json";
@@ -7,6 +7,9 @@ const OCR_CACHEABLE_HOSTS = new Set([
   "tessdata.projectnaptha.com",
   "cdn.jsdelivr.net",
 ]);
+
+const FONT_CACHE = "dogsearch-fonts-v1";
+const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
 
 const APP_SHELL_URLS = [
   "/",
@@ -33,7 +36,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== SHELL_CACHE && key !== SHARE_CACHE && key !== OCR_CACHE)
+            .filter((key) => key !== SHELL_CACHE && key !== SHARE_CACHE && key !== OCR_CACHE && key !== FONT_CACHE)
             .map((key) => caches.delete(key))
         )
       )
@@ -124,6 +127,25 @@ self.addEventListener("fetch", (event) => {
             return response;
           });
         })
+      )
+    );
+    return;
+  }
+
+  // Cache-first fonts, so the app opens in its own typeface right away and offline
+  if (FONT_HOSTS.has(url.hostname)) {
+    event.respondWith(
+      caches.open(FONT_CACHE).then((cache) =>
+        cache.match(event.request).then(
+          (cached) =>
+            cached ||
+            fetch(event.request).then((response) => {
+              if (response.ok || response.type === "opaque") {
+                cache.put(event.request, response.clone());
+              }
+              return response;
+            })
+        )
       )
     );
     return;

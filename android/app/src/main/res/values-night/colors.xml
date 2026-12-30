@@ -1,22 +1,13 @@
 <resources>
-    <color name="widget_bg">#1E2320</color>
-    <color name="widget_bg_end">#17201C</color>
-    <color name="widget_monthly_bg">#22211D</color>
-    <color name="widget_monthly_bg_end">#181E1C</color>
-    <color name="widget_border">#333A35</color>
-    <color name="widget_pill_bg">#332A1B</color>
-    <color name="widget_pill_ink">#FCD34D</color>
-    <color name="widget_halo_bg">#2E271C</color>
-    <color name="widget_chip_bg">#242B27</color>
-    <color name="widget_chip_income_bg">#173124</color>
-    <color name="widget_chip_balance_bg">#2E261A</color>
-    <color name="widget_chip_over_bg">#341B1E</color>
-    <color name="widget_refresh_bg">#2A312D</color>
-    <color name="widget_ink">#F6F4EE</color>
-    <color name="widget_muted">#A6AFA8</color>
-    <color name="widget_accent">#4ADE80</color>
-    <color name="widget_income">#4ADE80</color>
-    <color name="widget_expense">#F87171</color>
-    <color name="widget_warn">#FBBF24</color>
-    <color name="widget_track">#2E3732</color>
+    <color name="app_canvas">#101513</color>
+    <color name="app_hero">#0F3B2B</color>
+    <color name="widget_hero">#0F3B2B</color>
+    <color name="widget_hero_muted">#A9C9B9</color>
+    <color name="widget_hero_track">#08241A</color>
+    <color name="widget_hero_over">#FFB4A5</color>
+    <color name="widget_surface">#171D1A</color>
+    <color name="widget_ink">#EEF3F0</color>
+    <color name="widget_muted">#A3B0A9</color>
+    <color name="widget_income">#6FCF9F</color>
+    <color name="widget_expense">#FFB0A1</color>
 </resources>

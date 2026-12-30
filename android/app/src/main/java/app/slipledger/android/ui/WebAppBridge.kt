@@ -15,7 +15,8 @@ class WebAppBridge(
     private val onOpenAutoSync: () -> Unit,
     private val onClearLocalSyncCache: () -> Unit,
     private val onRefreshSync: () -> Unit,
-    private val onDataChanged: () -> Unit
+    private val onDataChanged: () -> Unit,
+    private val onWebNavReady: () -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -53,8 +54,22 @@ class WebAppBridge(
         mainHandler.post { onDataChanged() }
     }
 
+    /** The page draws the bottom bar itself, so the native one can hide. */
+    @JavascriptInterface
+    fun webNavReady() {
+        mainHandler.post { onWebNavReady() }
+    }
+
     companion object {
         const val JS_NAME = "DogSearchApp"
+
+        /**
+         * Loads new transactions into the open page. An older web version is reloaded instead, but never
+         * while it is still loading, because that would cancel the first load.
+         */
+        const val REFRESH_SCRIPT =
+            "if(window.__dogsearchRefresh){window.__dogsearchRefresh()}" +
+                "else if(document.readyState==='complete'&&location.protocol!=='about:'){location.reload()}"
 
         fun themeScript(dark: Boolean): String =
             "window.dispatchEvent(new CustomEvent('dogsearch:theme',{detail:'${if (dark) "dark" else "light"}'}))"

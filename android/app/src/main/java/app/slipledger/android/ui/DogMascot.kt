@@ -5,13 +5,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -24,6 +27,12 @@ private class MascotShape(
 )
 
 private const val VIEWBOX = 80f
+
+// The part of the drawing shown while peeking, as in the web version
+private const val PEEK_LEFT = 8f
+private const val PEEK_TOP = 9f
+private const val PEEK_WIDTH = 64f
+private const val PEEK_HEIGHT = 50f
 
 // Path data copied from the web mascot in src/components/DogMascot.tsx
 private val MASCOT_SHAPES = listOf(
@@ -95,9 +104,12 @@ private val MASCOT_SHAPES = listOf(
         "M38.2 52.8C38.2 55.2 41.8 55.2 41.8 52.8",
         Color(0xFFF48B94), Color(0xFF362A22), 1.6f
     ),
+)
+
+private val COLLAR_SHAPES = listOf(
     MascotShape(
         "M25.5 61.2C31.5 64.5 48.5 64.5 54.5 61.2",
-        null, Color(0xFF1E7E4E), 5.2f
+        null, Color(0xFF17694A), 5.2f
     ),
     MascotShape(
         "M36 66.2A4 4 0 1 0 44 66.2A4 4 0 1 0 36 66.2Z",
@@ -109,37 +121,59 @@ private val MASCOT_SHAPES = listOf(
     )
 )
 
+private const val PAW_LEFT =
+    "M23 53H24A6 6 0 0 1 30 59A6 6 0 0 1 24 65H23A6 6 0 0 1 17 59A6 6 0 0 1 23 53Z"
+private const val PAW_RIGHT =
+    "M56 53H57A6 6 0 0 1 63 59A6 6 0 0 1 57 65H56A6 6 0 0 1 50 59A6 6 0 0 1 56 53Z"
+
+private val PAW_SHAPES = listOf(PAW_LEFT, PAW_RIGHT).map {
+    MascotShape(it, Color(0xFFFFF9EE), Color(0xFF362A22), 2.4f)
+}
+
+private typealias ParsedShape = Pair<MascotShape, Path>
+
+private fun parseShapes(shapes: List<MascotShape>): List<ParsedShape> =
+    shapes.map { it to PathParser().parsePathString(it.pathData).toPath() }
+
+private fun DrawScope.drawShapes(shapes: List<ParsedShape>) {
+    for ((shape, path) in shapes) {
+        shape.fill?.let { drawPath(path, color = it) }
+        shape.stroke?.let {
+            drawPath(
+                path,
+                color = it,
+                style = Stroke(width = shape.strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+    }
+}
+
+/** The dog on a round cream badge. */
 @Composable
 fun DogMascotBadge(
     size: Dp = 40.dp,
     modifier: Modifier = Modifier
 ) {
-    val shapes: List<Pair<MascotShape, Path>> = remember {
-        MASCOT_SHAPES.map { it to PathParser().parsePathString(it.pathData).toPath() }
-    }
-
+    val shapes = remember { parseShapes(MASCOT_SHAPES + COLLAR_SHAPES) }
     Canvas(modifier = modifier.size(size)) {
         scale(scale = this.size.minDimension / VIEWBOX, pivot = Offset.Zero) {
-            drawCircle(color = Color(0xFFFFF4E0), radius = 37f, center = Offset(40f, 40f))
-            drawCircle(
-                color = Color(0xFFF0CFA0),
-                radius = 37f,
-                center = Offset(40f, 40f),
-                style = Stroke(width = 2.5f)
-            )
-            for ((shape, path) in shapes) {
-                shape.fill?.let { drawPath(path, color = it) }
-                shape.stroke?.let {
-                    drawPath(
-                        path,
-                        color = it,
-                        style = Stroke(
-                            width = shape.strokeWidth,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-                }
+            drawCircle(color = Color(0xFFFFF0DC), radius = 38f, center = Offset(40f, 40f))
+            drawShapes(shapes)
+        }
+    }
+}
+
+/** The dog looking over an edge, with its paws on it. Place it on the bottom of a panel. */
+@Composable
+fun PeekingDogMascot(
+    width: Dp,
+    modifier: Modifier = Modifier
+) {
+    val shapes = remember { parseShapes(MASCOT_SHAPES + PAW_SHAPES) }
+    Canvas(modifier = modifier.size(width = width, height = width * PEEK_HEIGHT / PEEK_WIDTH).clipToBounds()) {
+        scale(scale = this.size.width / PEEK_WIDTH, pivot = Offset.Zero) {
+            translate(left = -PEEK_LEFT, top = -PEEK_TOP) {
+                drawShapes(shapes)
             }
         }
     }

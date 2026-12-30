@@ -1,22 +1,17 @@
+<!-- Same values as the tokens in src/index.css -->
 <resources>
-    <color name="widget_bg">#FFFDF8</color>
-    <color name="widget_bg_end">#EEF8F1</color>
-    <color name="widget_monthly_bg">#FFFBF3</color>
-    <color name="widget_monthly_bg_end">#F3F7EE</color>
-    <color name="widget_border">#E4DFD2</color>
-    <color name="widget_pill_bg">#FFF2D8</color>
-    <color name="widget_pill_ink">#8C510A</color>
-    <color name="widget_halo_bg">#FFF4DE</color>
-    <color name="widget_chip_bg">#FFFFFF</color>
-    <color name="widget_chip_income_bg">#E6F7EE</color>
-    <color name="widget_chip_balance_bg">#FFF5E4</color>
-    <color name="widget_chip_over_bg">#FEECEC</color>
-    <color name="widget_refresh_bg">#F3EFE6</color>
-    <color name="widget_ink">#2B241E</color>
-    <color name="widget_muted">#6E655B</color>
-    <color name="widget_accent">#1E8E5A</color>
-    <color name="widget_income">#167948</color>
-    <color name="widget_expense">#D93838</color>
-    <color name="widget_warn">#C96A10</color>
-    <color name="widget_track">#E7E5DC</color>
+    <color name="brand_green">#17694A</color>
+    <color name="app_canvas">#F3F5F4</color>
+    <color name="app_hero">#114B36</color>
+    <color name="widget_hero">#114B36</color>
+    <color name="widget_hero_muted">#B7D3C5</color>
+    <color name="widget_hero_track">#0B3526</color>
+    <color name="widget_hero_over">#FFC2B5</color>
+    <color name="widget_on_hero">#FFFFFF</color>
+    <color name="widget_action">#F2994A</color>
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_ink">#17211C</color>
+    <color name="widget_muted">#56635C</color>
+    <color name="widget_income">#0F6B45</color>
+    <color name="widget_expense">#A82715</color>
 </resources>

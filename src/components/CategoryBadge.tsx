@@ -7,6 +7,7 @@ import {
   HelpCircle,
   Receipt,
   ShoppingBag,
+  Tag,
   Users,
   Utensils,
   Wallet,
@@ -26,7 +27,8 @@ export interface CategoryVisual {
     | "family"
     | "bonus"
     | "otherIncome"
-    | "general";
+    | "general"
+    | "pending";
 }
 
 const CATEGORY_MAP: Record<string, CategoryVisual> = {
@@ -41,6 +43,7 @@ const CATEGORY_MAP: Record<string, CategoryVisual> = {
   โบนัส: { bgVar: "var(--cat-income-bg)", fgVar: "var(--cat-income-fg)", icon: "bonus" },
   รายรับอื่น: { bgVar: "var(--cat-income-bg)", fgVar: "var(--cat-income-fg)", icon: "otherIncome" },
   ทั่วไป: { bgVar: "var(--cat-general-bg)", fgVar: "var(--cat-general-fg)", icon: "general" },
+  รอจัดหมวด: { bgVar: "var(--warn-tint)", fgVar: "var(--warn)", icon: "pending" },
 };
 
 export function getCategoryVisual(category: string): CategoryVisual {
@@ -69,40 +72,27 @@ function renderCategoryIcon(icon: CategoryVisual["icon"], className: string) {
       return <Gift className={className} aria-hidden="true" />;
     case "otherIncome":
       return <Wallet className={className} aria-hidden="true" />;
-    default:
+    case "pending":
       return <HelpCircle className={className} aria-hidden="true" />;
+    default:
+      return <Tag className={className} aria-hidden="true" />;
   }
 }
 
-export function CategoryIconTile({
-  category,
-  size = "md",
-}: {
-  category: string;
-  size?: "sm" | "md";
-}) {
-  const vis = getCategoryVisual(category);
-  const boxClass = size === "sm" ? "h-8 w-8 rounded-lg" : "h-10 w-10 rounded-xl";
-  const iconClass = size === "sm" ? "h-4 w-4" : "h-[18px] w-[18px]";
-  return (
-    <span
-      style={{ backgroundColor: vis.bgVar, color: vis.fgVar }}
-      className={`inline-flex shrink-0 items-center justify-center ${boxClass}`}
-    >
-      {renderCategoryIcon(vis.icon, iconClass)}
-    </span>
-  );
+export function CategoryIcon({ category, className }: { category: string; className: string }) {
+  return renderCategoryIcon(getCategoryVisual(category).icon, className);
 }
 
-export function CategoryBadge({ category }: { category: string }) {
-  const vis = getCategoryVisual(category);
+export function CategoryIconTile({ category, size = "md" }: { category: string; size?: "sm" | "md" }) {
+  const visual = getCategoryVisual(category);
   return (
     <span
-      style={{ backgroundColor: vis.bgVar, color: vis.fgVar }}
-      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap"
+      style={{ backgroundColor: visual.bgVar, color: visual.fgVar }}
+      className={`inline-flex shrink-0 items-center justify-center rounded-xl ${
+        size === "sm" ? "h-9 w-9" : "h-11 w-11"
+      }`}
     >
-      {renderCategoryIcon(vis.icon, "h-3.5 w-3.5 shrink-0")}
-      <span>{category}</span>
+      {renderCategoryIcon(visual.icon, size === "sm" ? "h-[18px] w-[18px]" : "h-5 w-5")}
     </span>
   );
 }

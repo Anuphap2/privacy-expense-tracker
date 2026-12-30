@@ -1,11 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Calendar } from "lucide-react";
-import {
-  getCategoriesForType,
-  type CreateTransactionInput,
-  type TransactionType,
-} from "../types";
+import { CalendarClock } from "lucide-react";
+import { getCategoriesForType, type CreateTransactionInput, type TransactionType } from "../types";
 import { isoToLocalDateTimeInput, localDateTimeInputToIso } from "../lib/format";
+import { CategoryPicker, TypeSwitch } from "./FormParts";
 import { Modal } from "./Modal";
 
 interface QuickEntryModalProps {
@@ -15,20 +12,13 @@ interface QuickEntryModalProps {
   onSubmit: (input: CreateTransactionInput) => Promise<boolean>;
 }
 
-export function QuickEntryModal({
-  open,
-  submitting,
-  onClose,
-  onSubmit,
-}: QuickEntryModalProps) {
+export function QuickEntryModal({ open, submitting, onClose, onSubmit }: QuickEntryModalProps) {
   const [type, setType] = useState<TransactionType>("expense");
   const [amountText, setAmountText] = useState("");
   const [category, setCategory] = useState<string>("อาหาร");
   const [note, setNote] = useState("");
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const [dateTimeInput, setDateTimeInput] = useState(() =>
-    isoToLocalDateTimeInput(new Date().toISOString())
-  );
+  /** null means "right now", read at the moment of saving */
+  const [customDate, setCustomDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,184 +27,117 @@ export function QuickEntryModal({
     setAmountText("");
     setCategory("อาหาร");
     setNote("");
-    setShowDatePicker(false);
-    setDateTimeInput(isoToLocalDateTimeInput(new Date().toISOString()));
+    setCustomDate(null);
     setError(null);
   }, [open]);
 
-  const categories = getCategoriesForType(type);
-
   function handleSwitchType(nextType: TransactionType) {
     setType(nextType);
-    const nextCats = getCategoriesForType(nextType);
-    if (!nextCats.includes(category)) {
-      setCategory(nextCats[0]);
+    const nextCategories = getCategoriesForType(nextType);
+    if (!nextCategories.includes(category)) {
+      setCategory(nextCategories[0]);
     }
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const numericAmount = Number.parseFloat(amountText.replace(/,/g, "").trim());
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    const amount = Number.parseFloat(amountText.replace(/,/g, "").trim());
+    if (!Number.isFinite(amount) || amount <= 0) {
       setError("ใส่ยอดเงินที่มากกว่า 0");
       return;
     }
 
     setError(null);
     const saved = await onSubmit({
-      amount: Math.round(numericAmount * 100) / 100,
+      amount: Math.round(amount * 100) / 100,
       type,
-      category: category.trim() || (type === "income" ? "รายรับอื่น" : "ทั่วไป"),
-      note: note.trim() ? note.trim() : null,
+      category,
+      note: note.trim() || null,
       slip_hash: null,
-      transaction_date: showDatePicker
-        ? localDateTimeInputToIso(dateTimeInput)
-        : new Date().toISOString(),
+      transaction_date: customDate ? localDateTimeInputToIso(customDate) : new Date().toISOString(),
+      category_confirmed: true,
     });
-
-    if (saved) {
-      onClose();
-    }
+    if (saved) onClose();
   }
 
   return (
-    <Modal open={open} title="จดรายการใหม่" onClose={onClose}>
+    <Modal open={open} title="จดรายการ" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[var(--bg-canvas)] p-1">
-          <button
-            type="button"
-            onClick={() => handleSwitchType("expense")}
-            aria-pressed={type === "expense"}
-            className={`h-11 rounded-lg text-sm font-semibold transition-colors ${
-              type === "expense"
-                ? "bg-[var(--bg-surface)] text-[var(--text-ink)] shadow-xs"
-                : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
-            }`}
-          >
-            รายจ่าย
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSwitchType("income")}
-            aria-pressed={type === "income"}
-            className={`h-11 rounded-lg text-sm font-semibold transition-colors ${
-              type === "income"
-                ? "bg-[var(--bg-surface)] text-[var(--income)] shadow-xs"
-                : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
-            }`}
-          >
-            รายรับ
-          </button>
-        </div>
+        <TypeSwitch value={type} onChange={handleSwitchType} />
 
         <div>
-          <label
-            htmlFor="quick-amount"
-            className="mb-1.5 block text-xs font-semibold text-[var(--text-muted)]"
-          >
-            จำนวนเงิน (บาท)
+          <label htmlFor="quick-amount" className="label">
+            กี่บาท
           </label>
           <input
             id="quick-amount"
             type="text"
             inputMode="decimal"
             autoFocus
-            required
+            autoComplete="off"
             value={amountText}
-            onChange={(e) => setAmountText(e.target.value)}
-            placeholder="0.00"
+            onChange={(event) => setAmountText(event.target.value)}
+            placeholder="0"
             disabled={submitting}
-            className="tabular-nums h-14 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 text-2xl font-bold text-[var(--text-ink)] placeholder:text-[var(--text-faint)] focus:border-[var(--accent-text)] focus:bg-[var(--bg-surface)] focus:outline-none"
+            className="field"
+            style={{ height: 68, fontSize: 36, fontWeight: 700 }}
           />
         </div>
 
         <div>
-          <span className="mb-1.5 block text-xs font-semibold text-[var(--text-muted)]">
-            {type === "income" ? "หมวดรายรับ" : "หมวดรายจ่าย"}
-          </span>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="เลือกหมวดหมู่">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategory(cat)}
-                aria-pressed={category === cat}
-                className={`h-11 rounded-full border px-4 text-sm font-semibold transition-colors ${
-                  category === cat
-                    ? "border-[var(--accent-text)] bg-[var(--accent-tint)] text-[var(--accent-ink)]"
-                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
+          <p className="label">หมวด</p>
+          <CategoryPicker type={type} value={category} disabled={submitting} onChange={setCategory} />
         </div>
 
         <div>
-          <label
-            htmlFor="quick-note"
-            className="mb-1.5 block text-xs font-semibold text-[var(--text-muted)]"
-          >
-            {type === "income" ? "ได้รับจากใคร / โน้ต (ไม่บังคับ)" : "โอนให้ใคร / โน้ต (ไม่บังคับ)"}
+          <label htmlFor="quick-note" className="label">
+            {type === "income" ? "ได้จากใคร (ไม่ใส่ก็ได้)" : "จ่ายให้ใคร หรือค่าอะไร (ไม่ใส่ก็ได้)"}
           </label>
           <input
             id="quick-note"
             type="text"
             maxLength={300}
             value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder={type === "income" ? "เช่น พ่อโอน, เงินเดือน" : "เช่น กาแฟ, ข้าวเที่ยง"}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder={type === "income" ? "เช่น เงินเดือน" : "เช่น ข้าวเที่ยง"}
             disabled={submitting}
-            className="h-12 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-faint)] focus:border-[var(--accent-text)] focus:bg-[var(--bg-surface)] focus:outline-none"
+            className="field"
           />
         </div>
 
-        <div>
-          {!showDatePicker ? (
-            <button
-              type="button"
-              onClick={() => setShowDatePicker(true)}
-              className="inline-flex h-11 items-center gap-1.5 rounded-xl px-1 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-ink)]"
-            >
-              <Calendar className="h-4 w-4" aria-hidden="true" />
-              ใช้วันเวลาตอนนี้ (แตะเพื่อเปลี่ยน)
-            </button>
-          ) : (
-            <div>
-              <label
-                htmlFor="quick-date"
-                className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
-              >
-                วันและเวลา
-              </label>
-              <input
-                id="quick-date"
-                type="datetime-local"
-                value={dateTimeInput}
-                onChange={(e) => setDateTimeInput(e.target.value)}
-                disabled={submitting}
-                className="tabular-nums h-12 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
-              />
-            </div>
-          )}
-        </div>
+        {customDate === null ? (
+          <button
+            type="button"
+            onClick={() => setCustomDate(isoToLocalDateTimeInput(new Date().toISOString()))}
+            className="btn btn-text -ml-2"
+          >
+            <CalendarClock className="h-[18px] w-[18px]" aria-hidden="true" />
+            ตอนนี้ เปลี่ยนวันเวลา
+          </button>
+        ) : (
+          <div>
+            <label htmlFor="quick-date" className="label">
+              วันและเวลา
+            </label>
+            <input
+              id="quick-date"
+              type="datetime-local"
+              value={customDate}
+              onChange={(event) => setCustomDate(event.target.value)}
+              disabled={submitting}
+              className="field"
+            />
+          </div>
+        )}
 
         {error && (
-          <p
-            role="alert"
-            className="rounded-xl bg-[var(--expense-tint)] px-3.5 py-2.5 text-sm text-[var(--expense-ink)]"
-          >
+          <p role="alert" className="form-error">
             {error}
           </p>
         )}
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="h-12 w-full rounded-xl bg-[var(--accent)] text-sm font-bold text-[#FFFFFF] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-60"
-        >
-          {submitting ? "กำลังบันทึก..." : "บันทึก"}
+        <button type="submit" disabled={submitting} className="btn btn-primary w-full">
+          {submitting ? "กำลังบันทึก" : "บันทึก"}
         </button>
       </form>
     </Modal>

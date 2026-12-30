@@ -3,15 +3,12 @@ import {
   CalendarClock,
   ChevronLeft,
   ChevronRight,
-  FolderOpen,
   FolderPlus,
   LockOpen,
   LogOut,
-  Moon,
   Pause,
   Play,
   RefreshCw,
-  Sun,
   Trash2,
 } from "lucide-react";
 import type { ThemeMode } from "../lib/theme";
@@ -46,6 +43,12 @@ import {
 import { Modal } from "./Modal";
 import type { ToastVariant } from "./ToastContainer";
 
+const IMPORT_MODES: Array<{ value: FolderImportMode; label: string }> = [
+  { value: "sinceMonth", label: "เลือกเดือน" },
+  { value: "today", label: "วันนี้" },
+  { value: "newOnly", label: "รูปใหม่" },
+];
+
 const POLL_INTERVAL_FAST_MS = 4000;
 const POLL_INTERVAL_LARGE_MS = 8000;
 
@@ -59,6 +62,8 @@ interface FolderWatcherModalProps {
   onClose: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  onDeleteAllTransactions: () => Promise<void>;
+  deletingAll: boolean;
   onLogout: () => void;
   ocrProcessing: boolean;
   autoSave: boolean;
@@ -75,6 +80,8 @@ export function FolderWatcherPanel({
   onClose,
   theme,
   onToggleTheme,
+  onDeleteAllTransactions,
+  deletingAll,
   onLogout,
   ocrProcessing,
   autoSave,
@@ -93,6 +100,13 @@ export function FolderWatcherPanel({
   const [busyPicking, setBusyPicking] = useState(false);
   const [importMode, setImportMode] = useState<FolderImportMode>("sinceMonth");
   const [sinceMonth, setSinceMonth] = useState<string>(() => getCurrentMonthValue());
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmDeleteAll(false);
+    }
+  }, [open]);
 
   const currentMonth = getCurrentMonthValue();
   const prevMonth = shiftMonthValue(currentMonth, -1);
@@ -510,291 +524,103 @@ export function FolderWatcherPanel({
   }
 
   return (
-    <Modal open={open} title="ตั้งค่า & โฟลเดอร์สลิป" onClose={onClose}>
-      <div className="space-y-5">
-        {/* Theme + Auto-save quick settings */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-canvas)] px-3.5 py-2.5">
-            <div>
-              <p className="text-sm font-semibold text-[var(--text-ink)]">โหมดสีหน้าจอ</p>
-              <p className="text-xs text-[var(--text-muted)]">
-                {theme === "dark" ? "กำลังใช้ธีมมืด" : "กำลังใช้ธีมสว่าง"}
-              </p>
+    <Modal open={open} title="ตั้งค่า" onClose={onClose}>
+      <div className="space-y-6">
+        <section className="divide-y divide-[var(--border-hairline)]">
+          <div className="flex min-h-14 items-center justify-between gap-3 py-2">
+            <p className="text-[15px] font-medium">สีหน้าจอ</p>
+            <div className="seg" role="group" aria-label="สีหน้าจอ">
+              <button
+                type="button"
+                aria-pressed={theme === "light"}
+                onClick={() => theme !== "light" && onToggleTheme()}
+              >
+                สว่าง
+              </button>
+              <button
+                type="button"
+                aria-pressed={theme === "dark"}
+                onClick={() => theme !== "dark" && onToggleTheme()}
+              >
+                มืด
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="inline-flex h-11 items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
-            >
-              {theme === "dark" ? (
-                <>
-                  <Sun className="h-4 w-4" aria-hidden="true" />
-                  ธีมสว่าง
-                </>
-              ) : (
-                <>
-                  <Moon className="h-4 w-4" aria-hidden="true" />
-                  ธีมมืด
-                </>
-              )}
-            </button>
           </div>
-
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-canvas)] px-3.5 py-3">
+          <div className="flex min-h-14 items-center justify-between gap-4 py-2.5">
             <div>
-              <p className="text-sm font-semibold text-[var(--text-ink)]">บันทึกอัตโนมัติหลังอ่านสลิป</p>
-              <p className="text-xs text-[var(--text-muted)]">อ่านเสร็จแล้วลงรายการทันที ข้ามสลิปซ้ำให้เอง</p>
+              <p id="auto-save-label" className="text-[15px] font-medium">
+                อ่านสลิปแล้วบันทึกเลย
+              </p>
+              <p className="text-[13px] text-[var(--text-muted)]">ปิดไว้ถ้าอยากตรวจเองทุกใบ</p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={autoSave}
+              aria-labelledby="auto-save-label"
               onClick={onToggleAutoSave}
-              className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors ${
+              className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors before:absolute before:-inset-2 before:content-[''] ${
                 autoSave ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
               }`}
             >
-              <span className="sr-only">สลับการบันทึกอัตโนมัติ</span>
               <span
-                className={`inline-block h-6 w-6 rounded-full bg-[#FFFFFF] transition-transform ${
+                className={`inline-block h-6 w-6 rounded-full bg-white transition-transform duration-200 ${
                   autoSave ? "translate-x-7" : "translate-x-1"
                 }`}
               />
             </button>
           </div>
-        </div>
+        </section>
 
-        {/* Add folder & start range */}
-        <div className="space-y-3">
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">เริ่มอ่านสลิปตั้งแต่</p>
-            <div
-              className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-canvas)] p-1"
-              role="group"
-              aria-label="ช่วงเวลาเริ่มอ่านสลิป"
-            >
-              <button
-                type="button"
-                onClick={() => setImportMode("sinceMonth")}
-                aria-pressed={importMode === "sinceMonth"}
-                className={`h-11 rounded-lg text-xs font-semibold transition-colors ${
-                  importMode === "sinceMonth"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-ink)] shadow-xs"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
-                }`}
-              >
-                เลือกเดือน
-              </button>
-              <button
-                type="button"
-                onClick={() => setImportMode("today")}
-                aria-pressed={importMode === "today"}
-                className={`h-11 rounded-lg text-xs font-semibold transition-colors ${
-                  importMode === "today"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-ink)] shadow-xs"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
-                }`}
-              >
-                วันนี้
-              </button>
-              <button
-                type="button"
-                onClick={() => setImportMode("newOnly")}
-                aria-pressed={importMode === "newOnly"}
-                className={`h-11 rounded-lg text-xs font-semibold transition-colors ${
-                  importMode === "newOnly"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-ink)] shadow-xs"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
-                }`}
-              >
-                เฉพาะรูปใหม่
-              </button>
-            </div>
-
-            {importMode === "sinceMonth" && (
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-                <div className="flex items-center justify-between px-1.5 py-1">
-                  <button
-                    type="button"
-                    onClick={() => setSinceMonth((prev) => shiftMonthValue(prev, -1))}
-                    aria-label="ย้อนไปเดือนก่อนหน้า"
-                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
-                  >
-                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <span className="text-sm font-semibold text-[var(--text-ink)]">
-                    ตั้งแต่ {formatMonthLabel(sinceMonth)}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={sinceMonth >= currentMonth}
-                    onClick={() =>
-                      setSinceMonth((prev) =>
-                        prev < currentMonth ? shiftMonthValue(prev, 1) : prev
-                      )
-                    }
-                    aria-label="เลื่อนไปเดือนถัดไป"
-                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)] disabled:opacity-30"
-                  >
-                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1 border-t border-[var(--border-subtle)] p-1.5">
-                  {[
-                    { label: "เดือนนี้", value: currentMonth },
-                    { label: "เดือนที่แล้ว", value: prevMonth },
-                    { label: "3 เดือนนี้", value: threeMonthsAgo },
-                  ].map((preset) => {
-                    const active = sinceMonth === preset.value;
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => setSinceMonth(preset.value)}
-                        aria-pressed={active}
-                        className={`h-11 rounded-lg text-xs font-medium transition-colors ${
-                          active
-                            ? "bg-[var(--accent-tint)] font-semibold text-[var(--accent-ink)]"
-                            : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <p className="text-xs text-[var(--text-muted)]">
-              {importMode === "sinceMonth"
-                ? `ข้ามรูปเก่าก่อน ${shortSinceLabel} ให้ทันที ไม่ต้องเสียเวลาอ่านทั้งโฟลเดอร์`
-                : importMode === "today"
-                  ? "อ่านเฉพาะสลิปที่บันทึกวันนี้ แล้วเฝ้าดูรูปใหม่ต่อให้อัตโนมัติ"
-                  : "ข้ามรูปเก่าทั้งหมด รออ่านเฉพาะสลิปใหม่ที่เข้ามาหลังจากนี้"}
+        <section className="space-y-3">
+          <div>
+            <h3 className="text-[17px] font-semibold">โฟลเดอร์สลิป</h3>
+            <p className="text-[15px] text-[var(--text-muted)]">
+              {fsApiSupported
+                ? "เลือกครั้งเดียว มีสลิปใหม่เมื่อไรแอพจดให้เอง"
+                : "เบราว์เซอร์นี้เฝ้าโฟลเดอร์เองไม่ได้ ต้องเลือกทีละครั้ง หรือติดตั้ง DogSearch ไว้หน้าโฮมแล้วแชร์สลิปจากแอพธนาคารเข้ามา"}
             </p>
           </div>
 
-          {fsApiSupported ? (
-            <button
-              type="button"
-              disabled={ocrProcessing || busyPicking}
-              onClick={() => void handleAddFolder()}
-              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[#FFFFFF] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
-            >
-              <FolderPlus className="h-4 w-4" aria-hidden="true" />
-              {busyPicking
-                ? "กำลังสแกนโฟลเดอร์..."
-                : importMode === "sinceMonth"
-                  ? `เลือกโฟลเดอร์ (ตั้งแต่ ${shortSinceLabel})`
-                  : importMode === "today"
-                    ? "เลือกโฟลเดอร์ (อ่านสลิปวันนี้)"
-                    : "เลือกโฟลเดอร์ (รอจับรูปใหม่)"}
-            </button>
-          ) : (
-            <>
-              <input
-                ref={fallbackInputRef}
-                type="file"
-                multiple
-                webkitdirectory=""
-                onChange={handleFallbackFolderPick}
-                className="sr-only"
-              />
-              <button
-                type="button"
-                disabled={ocrProcessing || busyPicking}
-                onClick={() => fallbackInputRef.current?.click()}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[#FFFFFF] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
-              >
-                <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                {importMode === "sinceMonth"
-                  ? `เลือกโฟลเดอร์ (ตั้งแต่ ${shortSinceLabel})`
-                  : "เลือกโฟลเดอร์สลิป"}
-              </button>
-              <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                เบราว์เซอร์บนมือถือไม่อนุญาตให้เว็บเฝ้าดูโฟลเดอร์อัตโนมัติ (เลือกได้ทีละครั้ง) แนะนำติดตั้ง DogSearch ลงหน้าจอโฮม แล้วกดแชร์สลิปจากแอพธนาคารส่งเข้าได้เลย
-              </p>
-            </>
-          )}
-
-          {scanProgress && (
-            <p className="text-xs text-[var(--accent-text)]" aria-live="polite">
-              {scanProgress.phase === "listing"
-                ? `กำลังตรวจรายชื่อไฟล์ (${scanProgress.processed.toLocaleString("th-TH")} รูป)...`
-                : `กำลังคัดสลิป (${scanProgress.processed}/${scanProgress.total})...`}
-            </p>
-          )}
-        </div>
-
-        {/* Saved folders list */}
-        {fsApiSupported && !loadingFolders && folders.length > 0 && (
-          <div className="space-y-2 border-t border-[var(--border-hairline)] pt-4">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">โฟลเดอร์ที่เฝ้าดูอยู่</p>
-            <ul className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)]">
+          {fsApiSupported && !loadingFolders && folders.length > 0 && (
+            <ul className="divide-y divide-[var(--border-hairline)]">
               {folders.map((folder) => {
-                const perm = permissions[folder.id] ?? "prompt";
+                const granted = (permissions[folder.id] ?? "prompt") === "granted";
                 const isScanning = scanningId === folder.id;
-
                 return (
-                  <li key={folder.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-[var(--text-ink)]">{folder.label}</p>
-                      <p className="tabular-nums text-xs text-[var(--text-muted)]">
-                        {folder.lastKnownCount.toLocaleString("th-TH")} รูป
-                        {perm === "granted" && folder.autoWatch ? " (กำลังเฝ้าดู)" : ""}
-                      </p>
-                    </div>
-
+                  <li key={folder.id} className="py-2.5">
                     <div className="flex items-center gap-1">
-                      {perm !== "granted" ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleGrantPermission(folder)}
-                          className="inline-flex h-11 items-center gap-1 rounded-xl bg-[var(--warn-tint)] px-3 text-xs font-semibold text-[var(--warn)]"
-                        >
-                          <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                          อนุญาต
-                        </button>
-                      ) : (
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[15px] font-medium">{folder.label}</p>
+                        <p className="text-[13px] text-[var(--text-muted)]">
+                          {folder.lastKnownCount.toLocaleString("th-TH")} รูป{" "}
+                          {!granted ? "ต้องอนุญาตอีกครั้ง" : folder.autoWatch ? "กำลังเฝ้าดู" : "หยุดไว้"}
+                        </p>
+                      </div>
+                      {granted && (
                         <>
-                          <button
-                            type="button"
-                            disabled={ocrProcessing || busyPicking}
-                            onClick={() => void handlePullRange(folder)}
-                            aria-label={
-                              importMode === "today"
-                                ? `ดึงสลิปวันนี้จาก ${folder.label}`
-                                : `ดึงสลิปตั้งแต่ ${shortSinceLabel} จาก ${folder.label}`
-                            }
-                            className="inline-flex h-11 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-ink)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                          >
-                            <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                            {importMode === "today" ? "วันนี้" : `ตั้งแต่ ${shortSinceLabel}`}
-                          </button>
                           <button
                             type="button"
                             disabled={isScanning || ocrProcessing}
                             onClick={() => void runFolderScan(folder.id, { silentIfEmpty: false })}
-                            aria-label={`เช็กรูปใหม่ใน ${folder.label}`}
-                            className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-ink)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                            aria-label={`หารูปใหม่ใน ${folder.label}`}
+                            className="icon-btn"
                           >
                             <RefreshCw
-                              className={`h-4 w-4 ${isScanning ? "animate-spin" : ""}`}
+                              className={`h-5 w-5 ${isScanning ? "animate-spin" : ""}`}
                               aria-hidden="true"
                             />
                           </button>
                           <button
                             type="button"
                             onClick={() => void handleToggleWatch(folder)}
-                            aria-label={folder.autoWatch ? "หยุดเฝ้าดูชั่วคราว" : "เปิดเฝ้าดู"}
-                            className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
+                            aria-label={folder.autoWatch ? `หยุดเฝ้า ${folder.label}` : `เฝ้า ${folder.label} ต่อ`}
+                            className="icon-btn"
                           >
                             {folder.autoWatch ? (
-                              <Pause className="h-4 w-4" aria-hidden="true" />
+                              <Pause className="h-5 w-5" aria-hidden="true" />
                             ) : (
-                              <Play className="h-4 w-4" aria-hidden="true" />
+                              <Play className="h-5 w-5" aria-hidden="true" />
                             )}
                           </button>
                         </>
@@ -802,33 +628,184 @@ export function FolderWatcherPanel({
                       <button
                         type="button"
                         onClick={() => void handleDeleteFolder(folder)}
-                        aria-label={`ลบโฟลเดอร์ ${folder.label}`}
-                        className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--expense-ink)] hover:bg-[var(--expense-tint)]"
+                        aria-label={`เอา ${folder.label} ออก`}
+                        className="icon-btn"
                       >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        <Trash2 className="h-5 w-5" aria-hidden="true" />
                       </button>
                     </div>
+                    {granted ? (
+                      <button
+                        type="button"
+                        disabled={ocrProcessing || busyPicking}
+                        onClick={() => void handlePullRange(folder)}
+                        className="btn btn-text -ml-2"
+                      >
+                        <CalendarClock className="h-[18px] w-[18px]" aria-hidden="true" />
+                        {importMode === "today" ? "อ่านสลิปของวันนี้" : `อ่านย้อนตั้งแต่ ${shortSinceLabel}`}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleGrantPermission(folder)}
+                        className="btn mt-1 bg-[var(--warn-tint)] text-[var(--warn)]"
+                      >
+                        <LockOpen className="h-[18px] w-[18px]" aria-hidden="true" />
+                        อนุญาตให้เปิดโฟลเดอร์นี้
+                      </button>
+                    )}
                   </li>
                 );
               })}
             </ul>
-          </div>
-        )}
+          )}
 
-        {/* Logout row cleanly inside settings */}
-        <div className="border-t border-[var(--border-hairline)] pt-4">
+          <div>
+            <p className="label">เริ่มอ่านจาก</p>
+            <div className="seg" role="group" aria-label="เริ่มอ่านจาก">
+              {IMPORT_MODES.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setImportMode(option.value)}
+                  aria-pressed={importMode === option.value}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {importMode === "sinceMonth" && (
+            <div>
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setSinceMonth((prev) => shiftMonthValue(prev, -1))}
+                  aria-label="ย้อนไปเดือนก่อนหน้า"
+                  className="icon-btn"
+                >
+                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                </button>
+                <span className="text-[15px] font-semibold" aria-live="polite">
+                  ตั้งแต่ {formatMonthLabel(sinceMonth)}
+                </span>
+                <button
+                  type="button"
+                  disabled={sinceMonth >= currentMonth}
+                  onClick={() =>
+                    setSinceMonth((prev) => (prev < currentMonth ? shiftMonthValue(prev, 1) : prev))
+                  }
+                  aria-label="เลื่อนไปเดือนถัดไป"
+                  className="icon-btn"
+                >
+                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="mt-1 grid grid-cols-3 gap-2">
+                {[
+                  { label: "เดือนนี้", value: currentMonth },
+                  { label: "เดือนที่แล้ว", value: prevMonth },
+                  { label: "3 เดือน", value: threeMonthsAgo },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setSinceMonth(preset.value)}
+                    aria-pressed={sinceMonth === preset.value}
+                    className="chip justify-center px-1"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!fsApiSupported && (
+            <input
+              ref={fallbackInputRef}
+              type="file"
+              multiple
+              webkitdirectory=""
+              onChange={handleFallbackFolderPick}
+              className="sr-only"
+              tabIndex={-1}
+              aria-label="เลือกโฟลเดอร์สลิป"
+            />
+          )}
+          <button
+            type="button"
+            disabled={ocrProcessing || busyPicking}
+            onClick={() => (fsApiSupported ? void handleAddFolder() : fallbackInputRef.current?.click())}
+            className="btn btn-primary w-full"
+          >
+            <FolderPlus className="h-5 w-5" aria-hidden="true" />
+            {busyPicking ? "กำลังดูรูปในโฟลเดอร์" : "เลือกโฟลเดอร์"}
+          </button>
+
+          {scanProgress && (
+            <p className="text-[13px] text-[var(--text-muted)]" aria-live="polite">
+              {scanProgress.phase === "listing"
+                ? `เจอแล้ว ${scanProgress.processed.toLocaleString("th-TH")} รูป`
+                : `กำลังคัดสลิป ${scanProgress.processed} จาก ${scanProgress.total}`}
+            </p>
+          )}
+        </section>
+
+        <section className="space-y-1 border-t border-[var(--border-hairline)] pt-3">
           <button
             type="button"
             onClick={() => {
               onClose();
               onLogout();
             }}
-            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--expense-ink)] hover:bg-[var(--expense-tint)]"
+            className="btn w-full text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
           >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <LogOut className="h-5 w-5" aria-hidden="true" />
             ออกจากระบบ
           </button>
-        </div>
+          {!confirmDeleteAll ? (
+            <button
+              type="button"
+              disabled={deletingAll}
+              onClick={() => setConfirmDeleteAll(true)}
+              className="btn btn-danger-text w-full"
+            >
+              <Trash2 className="h-5 w-5" aria-hidden="true" />
+              ลบข้อมูลทั้งหมด
+            </button>
+          ) : (
+            <div role="group" aria-label="ยืนยันลบข้อมูลทั้งหมด" className="rounded-2xl bg-[var(--expense-tint)] p-4">
+              <p className="text-[15px] font-semibold text-[var(--expense-ink)]">ลบทุกรายการของทุกเดือน?</p>
+              <p className="mt-0.5 text-[15px]">ลบแล้วเอากลับมาไม่ได้</p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  autoFocus
+                  disabled={deletingAll}
+                  onClick={() => setConfirmDeleteAll(false)}
+                  className="btn bg-[var(--bg-surface)]"
+                >
+                  ไม่ลบ
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingAll}
+                  onClick={() => {
+                    void onDeleteAllTransactions().then(() => {
+                      setConfirmDeleteAll(false);
+                      onClose();
+                    });
+                  }}
+                  className="btn btn-danger"
+                >
+                  {deletingAll ? "กำลังลบ" : "ลบทั้งหมด"}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
       </div>
     </Modal>
   );

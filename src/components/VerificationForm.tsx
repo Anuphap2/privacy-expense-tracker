@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, Check, ChevronDown, ChevronUp, SkipForward } from "lucide-react";
 import {
   getCategoriesForType,
   type CreateTransactionInput,
@@ -9,6 +8,7 @@ import {
 import { lookupRememberedCategory, rememberRecipientCategory } from "../lib/categoryMemory";
 import { isoToLocalDateTimeInput, localDateTimeInputToIso } from "../lib/format";
 import { buildAutoTransactionNote, inferCategoryFromSlip } from "../lib/slipParser";
+import { CategoryPicker, TypeSwitch } from "./FormParts";
 
 export interface QueuedSlipItem {
   queueId: string;
@@ -39,11 +39,11 @@ export function VerificationForm({
   const [type, setType] = useState<TransactionType>("expense");
   const [amountText, setAmountText] = useState("");
   const [category, setCategory] = useState<string>("ทั่วไป");
+  const [categoryPicked, setCategoryPicked] = useState(false);
   const [note, setNote] = useState("");
   const [dateTimeInput, setDateTimeInput] = useState(() =>
     isoToLocalDateTimeInput(new Date().toISOString())
   );
-  const [showRawOcr, setShowRawOcr] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -57,6 +57,7 @@ export function VerificationForm({
       ) ?? "";
     setNote(builtNote);
     const remembered = lookupRememberedCategory(builtNote);
+    setCategoryPicked(remembered !== null);
     setCategory(
       remembered ??
         inferCategoryFromSlip(
@@ -65,14 +66,12 @@ export function VerificationForm({
         )
     );
     setDateTimeInput(isoToLocalDateTimeInput(activeSlip.parsed.transactionDate));
-    setShowRawOcr(false);
     setValidationError(null);
   }, [activeSlip]);
 
-  const categories = getCategoriesForType(type);
+  const pending = type === "expense" && category === "ทั่วไป" && !categoryPicked;
 
-  function handleToggleType() {
-    const nextType: TransactionType = type === "expense" ? "income" : "expense";
+  function handleSwitchType(nextType: TransactionType) {
     setType(nextType);
     const nextCats = getCategoriesForType(nextType);
     if (!nextCats.includes(category)) {
@@ -90,7 +89,7 @@ export function VerificationForm({
 
     setValidationError(null);
     const finalNote = note.trim() ? note.trim() : null;
-    if (type === "expense") {
+    if (type === "expense" && !pending) {
       rememberRecipientCategory(finalNote, category);
     }
 
@@ -101,210 +100,139 @@ export function VerificationForm({
       note: finalNote,
       slip_hash: activeSlip.parsed.slipHash ?? null,
       transaction_date: localDateTimeInputToIso(dateTimeInput),
+      category_confirmed: !pending,
     });
   }
 
   return (
-    <section
-      aria-label="ตรวจสอบสลิปก่อนบันทึก"
-      className="cozy-card rounded-2xl border-[var(--accent-text)]/40"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3">
-        <div>
-          <h2 className="text-sm font-bold text-[var(--text-ink)]">
-            ตรวจสลิปก่อนบันทึก {queueCount > 1 ? `(เหลือ ${queueCount} ใบ)` : ""}
+    <section aria-label="ตรวจสลิปก่อนบันทึก" className="mx-4 mb-4 rounded-2xl bg-[var(--bg-subtle)] p-4 lg:mx-5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-[17px] font-semibold">
+            {activeSlip.parsed.amount === null ? "อ่านยอดเงินไม่ออก" : "ตรวจแล้วกดบันทึก"}
           </h2>
-          <p className="text-xs text-[var(--text-muted)]">
-            {activeSlip.parsed.amount === null
-              ? "อ่านยอดเงินจากรูปนี้ไม่ได้ กรุณากรอกยอดแล้วกดบันทึก"
-              : activeSlip.fileName}
+          <p className="text-[15px] text-[var(--text-muted)]">
+            {activeSlip.parsed.amount === null ? "ดูในรูปแล้วใส่ยอดให้หน่อย" : "แก้ได้ถ้าตรงไหนไม่ถูก"}
+            {queueCount > 1 && ` เหลือ ${queueCount} ใบ`}
           </p>
         </div>
+        <button type="button" onClick={onSkipSlip} disabled={submitting} className="btn btn-text -mt-1 -mr-1">
+          ข้ามใบนี้
+        </button>
+      </div>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onSkipSlip}
-            disabled={submitting}
-            className="inline-flex h-11 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-ink)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
-          >
-            <SkipForward className="h-4 w-4" aria-hidden="true" />
-            ข้าม
+      {duplicateWarning && (
+        <p role="alert" className="mt-3 rounded-xl bg-[var(--warn-tint)] px-3.5 py-2.5 text-[15px] text-[var(--warn)]">
+          {duplicateWarning} กดข้ามใบนี้ได้เลย
+        </p>
+      )}
+
+      <div className="mt-3 grid gap-4 sm:grid-cols-[140px_minmax(0,1fr)]">
+        <a
+          href={activeSlip.previewUrl}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="เปิดรูปสลิปเต็ม"
+          className="flex justify-center self-start overflow-hidden rounded-xl bg-[var(--bg-surface)]"
+        >
+          <img
+            src={activeSlip.previewUrl}
+            alt={`สลิป ${activeSlip.fileName}`}
+            width={140}
+            height={220}
+            className="max-h-56 w-auto object-contain"
+          />
+        </a>
+
+        <form onSubmit={handleSubmit} className="space-y-3.5 [&_.chip:not([aria-pressed=true])]:bg-[var(--bg-surface)] [&_.field]:bg-[var(--bg-surface)]">
+          <TypeSwitch value={type} disabled={submitting} onChange={handleSwitchType} />
+          <div>
+            <label htmlFor="tx-amount" className="label">
+              กี่บาท
+            </label>
+            <input
+              id="tx-amount"
+              type="text"
+              inputMode="decimal"
+              required
+              value={amountText}
+              onChange={(event) => setAmountText(event.target.value)}
+              placeholder="0"
+              disabled={submitting}
+              className="field"
+              style={{ height: 56, fontSize: 24, fontWeight: 700 }}
+            />
+          </div>
+          <div>
+            <label htmlFor="tx-note" className="label">
+              จ่ายให้ใคร หรือค่าอะไร
+            </label>
+            <input
+              id="tx-note"
+              type="text"
+              maxLength={300}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              disabled={submitting}
+              className="field"
+            />
+          </div>
+          <div>
+            <label htmlFor="tx-date" className="label">
+              วันและเวลา
+            </label>
+            <input
+              id="tx-date"
+              type="datetime-local"
+              required
+              value={dateTimeInput}
+              onChange={(event) => setDateTimeInput(event.target.value)}
+              disabled={submitting}
+              className="field"
+            />
+          </div>
+          <div>
+            <p className="label">หมวด</p>
+            <CategoryPicker
+              type={type}
+              value={pending ? null : category}
+              disabled={submitting}
+              onChange={(next) => {
+                setCategory(next);
+                setCategoryPicked(true);
+              }}
+            />
+          </div>
+
+          {validationError && (
+            <p role="alert" className="form-error">
+              {validationError}
+            </p>
+          )}
+
+          <button type="submit" disabled={submitting} className="btn btn-primary w-full">
+            {submitting ? "กำลังบันทึก" : "บันทึก"}
           </button>
+
+          <details className="text-[15px]">
+            <summary className="flex min-h-11 items-center font-medium text-[var(--text-muted)]">
+              ข้อความที่อ่านได้จากรูป
+            </summary>
+            <pre className="max-h-40 overflow-auto rounded-xl bg-[var(--bg-surface)] p-3 font-[inherit] text-[13px] break-words whitespace-pre-wrap">
+              {activeSlip.parsed.rawText.trim() || "ไม่เจอข้อความในรูปนี้"}
+            </pre>
+          </details>
           {queueCount > 1 && (
             <button
               type="button"
               onClick={onClearAllSlips}
               disabled={submitting}
-              className="inline-flex h-11 items-center rounded-xl px-3 text-xs font-semibold text-[var(--expense-ink)] hover:bg-[var(--expense-tint)]"
+              className="btn btn-danger-text w-full"
             >
-              ข้ามทั้งหมด
+              ข้ามทั้ง {queueCount} ใบ
             </button>
           )}
-        </div>
-      </div>
-
-      <div className="p-4">
-        {duplicateWarning && (
-          <div
-            role="alert"
-            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--warn-tint)] px-3.5 py-2.5 text-sm text-[var(--warn)]"
-          >
-            <span className="inline-flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {duplicateWarning}
-            </span>
-            <button
-              type="button"
-              onClick={onSkipSlip}
-              className="h-11 rounded-lg border border-[var(--warn-border)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--warn)]"
-            >
-              ข้ามใบซ้ำ
-            </button>
-          </div>
-        )}
-
-        <div className="grid gap-4 md:grid-cols-[150px_1fr]">
-          <div className="flex items-start justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
-            <img
-              src={activeSlip.previewUrl}
-              alt={`ตัวอย่างสลิป ${activeSlip.fileName}`}
-              width={150}
-              height={220}
-              className="max-h-56 w-auto object-contain"
-            />
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="tx-amount"
-                  className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
-                >
-                  จำนวนเงิน (บาท)
-                </label>
-                <input
-                  id="tx-amount"
-                  type="text"
-                  inputMode="decimal"
-                  required
-                  value={amountText}
-                  onChange={(e) => setAmountText(e.target.value)}
-                  placeholder="0.00"
-                  disabled={submitting}
-                  className="tabular-nums h-12 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-lg font-bold text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="tx-date"
-                  className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
-                >
-                  วันและเวลา
-                </label>
-                <input
-                  id="tx-date"
-                  type="datetime-local"
-                  required
-                  value={dateTimeInput}
-                  onChange={(e) => setDateTimeInput(e.target.value)}
-                  disabled={submitting}
-                  className="tabular-nums h-12 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleToggleType}
-                className={`h-11 rounded-full border px-3.5 text-xs font-bold ${
-                  type === "expense"
-                    ? "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-ink)]"
-                    : "border-[var(--income)]/40 bg-[var(--income-tint)] text-[var(--accent-ink)]"
-                }`}
-              >
-                {type === "expense" ? "รายจ่าย" : "รายรับ"}
-              </button>
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategory(cat)}
-                  aria-pressed={category === cat}
-                  className={`h-11 rounded-full border px-3.5 text-xs font-semibold ${
-                    category === cat
-                      ? "border-[var(--accent-text)] bg-[var(--accent-tint)] text-[var(--accent-ink)]"
-                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-
-            <div>
-              <label
-                htmlFor="tx-note"
-                className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
-              >
-                โอนให้ใคร / โน้ต
-              </label>
-              <input
-                id="tx-note"
-                type="text"
-                maxLength={300}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="เช่น โอนให้ ร้านกาแฟ"
-                disabled={submitting}
-                className="h-12 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
-              />
-            </div>
-
-            {validationError && (
-              <p
-                role="alert"
-                className="rounded-xl bg-[var(--expense-tint)] px-3.5 py-2.5 text-sm text-[var(--expense-ink)]"
-              >
-                {validationError}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <button
-                type="submit"
-                disabled={submitting}
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-6 text-sm font-bold text-[#FFFFFF] hover:bg-[var(--accent-hover)] disabled:opacity-60"
-              >
-                <Check className="h-4 w-4" aria-hidden="true" />
-                {submitting ? "กำลังบันทึก..." : "บันทึก"}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowRawOcr((prev) => !prev)}
-                aria-expanded={showRawOcr}
-                className="inline-flex h-11 items-center gap-1 rounded-xl px-2 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-ink)]"
-              >
-                {showRawOcr ? (
-                  <ChevronUp className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                )}
-                ข้อความที่อ่านได้
-              </button>
-            </div>
-
-            {showRawOcr && (
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-ink)]">
-                {activeSlip.parsed.rawText.trim() || "(ไม่พบข้อความ)"}
-              </pre>
-            )}
-          </form>
-        </div>
+        </form>
       </div>
     </section>
   );

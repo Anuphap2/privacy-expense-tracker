@@ -3,7 +3,7 @@
     android:description="@string/widget_daily_budget_desc"
     android:initialLayout="@layout/widget_daily_budget"
     android:minHeight="110dp"
-    android:minWidth="180dp"
+    android:minWidth="250dp"
     android:resizeMode="horizontal|vertical"
     android:targetCellHeight="2"
     android:targetCellWidth="4"

@@ -39,7 +39,8 @@ describe("categoryMemory", () => {
     expect(rememberRecipientCategory("โอนให้ ร้านกาแฟลุงดำ", "อาหาร")).toBe(true);
     expect(lookupRememberedCategory("ร้านกาแฟลุงดำ")).toBe("อาหาร");
     expect(lookupRememberedCategory("โอนให้ ร้านกาแฟลุงดำ")).toBe("อาหาร");
-    // Should not remember generic "ทั่วไป"
-    expect(rememberRecipientCategory("โอนให้ ร้านใหม่", "ทั่วไป")).toBe(false);
+    // "ทั่วไป" is a real choice when the user picks it
+    expect(rememberRecipientCategory("โอนให้ ร้านใหม่", "ทั่วไป")).toBe(true);
+    expect(lookupRememberedCategory("ร้านใหม่")).toBe("ทั่วไป");
   });
 });

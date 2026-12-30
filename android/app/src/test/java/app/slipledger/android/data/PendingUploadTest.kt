@@ -50,4 +50,29 @@ class PendingUploadTest {
         val restored = WidgetSummarySnapshot.fromJson(JSONObject(snap.toJson().toString()))
         assertEquals(snap, restored)
     }
+
+    @Test
+    fun widgetTotalsStartAgainOnANewDayAndMonth() {
+        val snap = WidgetSummarySnapshot(
+            dailyBudget = 300.0,
+            todayDate = "2026-12-30",
+            todayExpense = 120.5,
+            todayIncome = 0.0,
+            currentMonth = "2026-12",
+            monthExpense = 4250.0,
+            monthIncome = 15000.0,
+            monthBalance = 10750.0,
+            updatedAtMs = 1_798_615_800_000L
+        )
+        assertEquals(snap, snap.asOf("2026-12-30"))
+
+        val nextDay = snap.asOf("2026-12-31")
+        assertEquals(0.0, nextDay.todayExpense, 0.0)
+        assertEquals(4250.0, nextDay.monthExpense, 0.0)
+        assertEquals(300.0, nextDay.dailyBudget!!, 0.0)
+
+        val nextMonth = snap.asOf("2027-01-01")
+        assertEquals("2027-01", nextMonth.currentMonth)
+        assertEquals(0.0, nextMonth.monthExpense, 0.0)
+    }
 }

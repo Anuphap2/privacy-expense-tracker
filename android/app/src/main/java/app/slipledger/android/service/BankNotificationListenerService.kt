@@ -67,23 +67,33 @@ class BankNotificationListenerService : NotificationListenerService() {
         }
 
         serviceScope.launch {
-            val flushed = TransactionUploader.flushPending(applicationContext, store)
-            // Notifications are gone once dismissed, so anything unsent is queued for later
+            // This transfer goes first; anything still waiting from earlier follows
             val result = TransactionUploader.upload(
                 applicationContext,
                 store,
                 payload,
-                TransactionUploader.SOURCE_NOTIFICATION,
-                queueIfUnsent = true
+                TransactionUploader.SOURCE_NOTIFICATION
             )
             Log.i(TAG, "Processed notification from $pkg -> ${result::class.simpleName}")
-            if (flushed > 0 || result is SyncUploadResult.Created) {
-                applicationContext.sendBroadcast(
-                    Intent(SlipLedgerApp.ACTION_TRANSACTION_SYNCED)
-                        .setPackage(applicationContext.packageName)
-                )
-            }
+            if (result is SyncUploadResult.Created) announceSync()
+            if (result !is SyncUploadResult.Failure) sendWaiting(store)
         }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        serviceScope.launch { sendWaiting(SyncStore.getInstance(applicationContext)) }
+    }
+
+    private fun sendWaiting(store: SyncStore) {
+        if (store.getPendingUploads().isEmpty()) return
+        if (TransactionUploader.flushPending(applicationContext, store) > 0) announceSync()
+    }
+
+    private fun announceSync() {
+        applicationContext.sendBroadcast(
+            Intent(SlipLedgerApp.ACTION_TRANSACTION_SYNCED).setPackage(applicationContext.packageName)
+        )
     }
 
     override fun onListenerDisconnected() {

@@ -51,6 +51,15 @@ class SyncStore private constructor(context: Context) {
         prefs.edit().putBoolean(KEY_DARK_THEME, dark).apply()
     }
 
+    /** True when the web page last seen here draws the bottom bar itself, so the native one stays hidden. */
+    @Synchronized
+    fun hasWebNavigation(): Boolean = prefs.getBoolean(KEY_WEB_NAVIGATION, true)
+
+    @Synchronized
+    fun setWebNavigation(present: Boolean) {
+        prefs.edit().putBoolean(KEY_WEB_NAVIGATION, present).apply()
+    }
+
     @Synchronized
     fun isNotificationAutoSyncEnabled(): Boolean =
         prefs.getBoolean(KEY_NOTIF_ENABLED, true)
@@ -430,6 +439,7 @@ class SyncStore private constructor(context: Context) {
         private const val PREFS_NAME = "slipledger_sync_prefs_v1"
         private const val KEY_API_BASE_URL = "api_base_url"
         private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_WEB_NAVIGATION = "web_navigation"
         private const val KEY_NOTIF_ENABLED = "notif_auto_sync"
         private const val KEY_FOLDER_ENABLED = "folder_watch_enabled"
         private const val KEY_SINCE_MONTH = "since_month"

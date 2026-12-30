@@ -9,14 +9,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.provider.MediaStore
 import android.provider.Settings
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
@@ -26,23 +24,27 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -63,7 +65,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,7 +80,7 @@ import app.slipledger.android.data.SyncUploadResult
 import app.slipledger.android.data.TransactionUploader
 import app.slipledger.android.data.WatchedFolderItem
 import app.slipledger.android.ocr.OnDeviceSlipOcrSession
-import app.slipledger.android.ocr.SlipTextParser
+import app.slipledger.android.ocr.SlipReadResult
 import app.slipledger.android.service.BankNotificationListenerService
 import app.slipledger.android.ui.AutoSyncScreen
 import app.slipledger.android.ui.AutoSyncUiState
@@ -92,7 +93,9 @@ import app.slipledger.android.widget.MonthlySummaryWidgetProvider
 import app.slipledger.android.widget.WidgetUpdater
 import app.slipledger.android.worker.SlipFolderScanWorker
 import app.slipledger.android.worker.SlipWorkScheduler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,21 +106,19 @@ class MainActivity : ComponentActivity() {
 
     private var selectedTab by mutableIntStateOf(0)
     private var webReloadToken by mutableIntStateOf(0)
+    private var webRefreshToken by mutableIntStateOf(0)
+    private var webHasError by mutableStateOf(false)
+
+    /** The web page draws the bottom bar. False only with an older web version, which needs the native one. */
+    private var webHasNavigation by mutableStateOf(true)
+    private var navigationSeenOnThisPage = false
     private var lastWebSyncMs by mutableStateOf(0L)
     private var toastMessage by mutableStateOf<String?>(null)
     private var newlyAddedFolderName by mutableStateOf<String?>(null)
     private var pendingWebFileCallback: ValueCallback<Array<Uri>>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val debouncedMediaCheck = Runnable {
-        if (store.getWatchedFolders().isNotEmpty()) {
-            SlipWorkScheduler.enqueueQuickNewCheck(this)
-        }
-    }
-    private val mediaObserver = object : ContentObserver(mainHandler) {
-        override fun onChange(selfChange: Boolean) {
-            mainHandler.removeCallbacks(debouncedMediaCheck)
-            mainHandler.postDelayed(debouncedMediaCheck, 1500L)
-        }
+    private val checkWebNavigation = Runnable {
+        if (!navigationSeenOnThisPage && !webHasError) setWebNavigation(false)
     }
 
     private var uiState by mutableStateOf(
@@ -131,6 +132,7 @@ class MainActivity : ComponentActivity() {
             syncLogs = emptyList(),
             isScanning = false,
             scanProgressText = null,
+            scanProgress = null,
             lastScanMs = 0L,
             signInRequired = false,
             pendingUploads = 0
@@ -142,8 +144,7 @@ class MainActivity : ComponentActivity() {
         onThemeChanged = { dark -> setDarkTheme(dark) },
         onSignedIn = { handleWebSignedIn() },
         onOpenAutoSync = {
-            refreshUiState()
-            selectedTab = 1
+            openSettings()
         },
         onClearLocalSyncCache = {
             store.clearAllLocalSyncState()
@@ -154,6 +155,10 @@ class MainActivity : ComponentActivity() {
         },
         onDataChanged = {
             WidgetUpdater.refreshAllAsync(this)
+        },
+        onWebNavReady = {
+            navigationSeenOnThisPage = true
+            setWebNavigation(true)
         }
     )
 
@@ -211,34 +216,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = SyncStore.getInstance(this)
         lastWebSyncMs = store.getLastSyncTimestampMs()
+        webHasNavigation = store.hasWebNavigation()
         SlipLedgerApi.syncSessionFromWebView(store)
         refreshUiState()
         ensurePostNotificationPermission()
         observeManualScanWork()
-        handleIncomingShareIntent(intent)
+        // Not again after a rotation, when Android hands over the same share once more
+        if (savedInstanceState == null) handleIncomingShareIntent(intent)
 
         setContent {
             SlipLedgerTheme(darkTheme = uiState.darkTheme) {
                 MainContent()
             }
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        runCatching {
-            contentResolver.registerContentObserver(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                true,
-                mediaObserver
-            )
-        }
-    }
-
-    override fun onStop() {
-        mainHandler.removeCallbacks(debouncedMediaCheck)
-        runCatching { contentResolver.unregisterContentObserver(mediaObserver) }
-        super.onStop()
     }
 
     override fun onResume() {
@@ -248,7 +238,7 @@ class MainActivity : ComponentActivity() {
         val latestSync = store.getLastSyncTimestampMs()
         if (latestSync > lastWebSyncMs) {
             lastWebSyncMs = latestSync
-            webReloadToken++
+            webRefreshToken++
         }
         if (store.getWatchedFolders().isNotEmpty()) {
             SlipWorkScheduler.scheduleBackgroundWatch(this)
@@ -273,6 +263,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         pendingWebFileCallback?.onReceiveValue(null)
         pendingWebFileCallback = null
+        mainHandler.removeCallbacks(checkWebNavigation)
         super.onDestroy()
     }
 
@@ -281,14 +272,17 @@ class MainActivity : ComponentActivity() {
     private fun MainContent() {
         val colors = LocalDogColors.current
 
-        LaunchedEffect(uiState.darkTheme) {
+        // The web header is green, so the status bar above it is green too, with light icons
+        val greenStatusBar = selectedTab == 0 && webHasNavigation && !webHasError
+
+        LaunchedEffect(uiState.darkTheme, greenStatusBar) {
             val transparent = android.graphics.Color.TRANSPARENT
-            val barStyle = if (uiState.darkTheme) {
-                SystemBarStyle.dark(transparent)
-            } else {
-                SystemBarStyle.light(transparent, transparent)
-            }
-            enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            val lightIcons = SystemBarStyle.dark(transparent)
+            val darkIcons = SystemBarStyle.light(transparent, transparent)
+            enableEdgeToEdge(
+                statusBarStyle = if (uiState.darkTheme || greenStatusBar) lightIcons else darkIcons,
+                navigationBarStyle = if (uiState.darkTheme) lightIcons else darkIcons
+            )
         }
 
         BackHandler(enabled = selectedTab == 1) {
@@ -301,8 +295,7 @@ class MainActivity : ComponentActivity() {
                 override fun onReceive(ctx: Context?, intent: Intent?) {
                     refreshUiState()
                     lastWebSyncMs = store.getLastSyncTimestampMs()
-                    webReloadToken++
-                    showToast("บันทึกยอดใหม่จากเบื้องหลังแล้ว")
+                    webRefreshToken++
                 }
             }
             val filter = IntentFilter(SlipLedgerApp.ACTION_TRANSACTION_SYNCED)
@@ -326,73 +319,18 @@ class MainActivity : ComponentActivity() {
         }
 
         Scaffold(
-            // Shows behind the status bar: the web header is surface, the auto-sync tab is canvas
-            containerColor = if (selectedTab == 0) colors.surface else colors.canvas,
+            containerColor = if (greenStatusBar) colors.hero else colors.canvas,
             bottomBar = {
-                Column(
-                    modifier = Modifier
-                        .background(colors.surface)
-                        .navigationBarsPadding()
-                ) {
-                    HorizontalDivider(color = colors.border)
-                    NavigationBar(
-                        containerColor = colors.surface,
-                        tonalElevation = 0.dp,
-                        windowInsets = WindowInsets(0, 0, 0, 0),
-                        modifier = Modifier.height(64.dp)
-                    ) {
-                        NavigationBarItem(
-                            selected = selectedTab == 0,
-                            onClick = { selectedTab = 0 },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.ReceiptLong,
-                                    contentDescription = "รายการ"
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = "รายการ",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.forestDark,
-                                selectedTextColor = colors.forestDark,
-                                indicatorColor = colors.forestTint,
-                                unselectedIconColor = colors.inkSecondary,
-                                unselectedTextColor = colors.inkSecondary
-                            )
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 1,
-                            onClick = {
-                                refreshUiState()
-                                selectedTab = 1
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = "ตั้งค่า"
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = "ตั้งค่า",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.forestDark,
-                                selectedTextColor = colors.forestDark,
-                                indicatorColor = colors.forestTint,
-                                unselectedIconColor = colors.inkSecondary,
-                                unselectedTextColor = colors.inkSecondary
-                            )
-                        )
-                    }
+                if (webHasNavigation) {
+                    // Only the strip behind the system gesture bar; the page has its own buttons
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (greenStatusBar) colors.surface else colors.canvas)
+                            .navigationBarsPadding()
+                    )
+                } else {
+                    NativeBottomBar()
                 }
             }
         ) { innerPadding ->
@@ -407,8 +345,21 @@ class MainActivity : ComponentActivity() {
                 WebLedgerScreen(
                     url = store.getApiBaseUrl(),
                     reloadToken = webReloadToken,
+                    refreshToken = webRefreshToken,
                     darkTheme = uiState.darkTheme,
+                    isInFront = selectedTab == 0,
                     bridge = webBridge,
+                    hasError = webHasError,
+                    onErrorChange = { webHasError = it },
+                    onPageStarted = {
+                        navigationSeenOnThisPage = false
+                        mainHandler.removeCallbacks(checkWebNavigation)
+                    },
+                    onPageLoaded = {
+                        mainHandler.removeCallbacks(checkWebNavigation)
+                        mainHandler.postDelayed(checkWebNavigation, WEB_NAVIGATION_WAIT_MS)
+                    },
+                    onOpenSettings = { openSettings() },
                     onRequestFileChooser = { callback ->
                         pendingWebFileCallback?.onReceiveValue(null)
                         pendingWebFileCallback = callback
@@ -417,16 +368,19 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize()
                 )
 
-                if (selectedTab == 1) {
+                AnimatedVisibility(
+                    visible = selectedTab == 1,
+                    enter = fadeIn(tween(160)) + slideInHorizontally(tween(220)) { it / 8 },
+                    exit = fadeOut(tween(120)) + slideOutHorizontally(tween(160)) { it / 8 }
+                ) {
                     Surface(
                         color = colors.canvas,
                         modifier = Modifier.fillMaxSize()
                     ) {
                         AutoSyncScreen(
                             state = uiState,
-                            onToggleTheme = {
-                                setDarkTheme(!uiState.darkTheme)
-                            },
+                            onBack = if (webHasNavigation) ({ selectedTab = 0 }) else null,
+                            onSelectTheme = { dark -> setDarkTheme(dark) },
                             onOpenNotificationSettings = {
                                 runCatching {
                                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -482,23 +436,19 @@ class MainActivity : ComponentActivity() {
                     AlertDialog(
                         onDismissRequest = {
                             newlyAddedFolderName = null
-                            showToast("เริ่มเฝ้าดูโฟลเดอร์ $addedFolder แล้ว (อ่านเฉพาะรูปใหม่)")
+                            showToast("จะจดเฉพาะสลิปใหม่")
                         },
                         containerColor = colors.surface,
-                        titleContentColor = colors.inkPrimary,
-                        textContentColor = colors.inkSecondary,
+                        titleContentColor = colors.ink,
+                        textContentColor = colors.muted,
                         title = {
-                            Text(
-                                "อ่านสลิปของเดือนนี้เลยไหม?",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Text("อ่านสลิปของเดือนนี้เลยไหม", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                         },
                         text = {
                             Text(
-                                "เพิ่มโฟลเดอร์ \"$addedFolder\" เรียบร้อยแล้ว ต้องการให้อ่านสลิปที่มีอยู่แล้วของเดือนนี้เลยไหม (ระบบจะข้ามใบซ้ำให้เอง)",
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp
+                                "เพิ่มโฟลเดอร์ $addedFolder แล้ว ใบที่เคยจดไว้จะไม่ถูกจดซ้ำ",
+                                fontSize = 15.sp,
+                                lineHeight = 23.sp
                             )
                         },
                         confirmButton = {
@@ -506,53 +456,90 @@ class MainActivity : ComponentActivity() {
                                 newlyAddedFolderName = null
                                 triggerManualScan(importCurrentMonth = true)
                             }) {
-                                Text(
-                                    "อ่านเดือนนี้เลย",
-                                    color = colors.forestText,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Text("อ่านเลย", color = colors.accentText, fontWeight = FontWeight.SemiBold)
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = {
                                 newlyAddedFolderName = null
-                                showToast("เริ่มเฝ้าดูโฟลเดอร์ $addedFolder แล้ว (อ่านเฉพาะรูปใหม่)")
+                                showToast("จะจดเฉพาะสลิปใหม่")
                             }) {
-                                Text("เฉพาะรูปใหม่", color = colors.inkSecondary)
+                                Text("เฉพาะใบใหม่", color = colors.muted)
                             }
                         }
                     )
                 }
 
-                // Non-blocking compact top pill toast (never covers bottom nav or buttons)
                 val currentToast = toastMessage
                 if (currentToast != null) {
                     Surface(
                         onClick = { toastMessage = null },
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF1C231F).copy(alpha = 0.95f),
-                        border = BorderStroke(1.dp, Color(0xFF404B50)),
-                        shadowElevation = 4.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.ink,
+                        contentColor = colors.surface,
+                        shadowElevation = 6.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 10.dp, start = 16.dp, end = 16.dp)
+                            .padding(top = 8.dp, start = 16.dp, end = 16.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = currentToast,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        Text(
+                            text = currentToast,
+                            fontSize = 15.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                        )
                     }
                 }
             }
         }
+    }
+
+    /** Only for older web versions that do not draw their own bottom bar. */
+    @Composable
+    private fun NativeBottomBar() {
+        val colors = LocalDogColors.current
+        val itemColors = NavigationBarItemDefaults.colors(
+            selectedIconColor = colors.accentInk,
+            selectedTextColor = colors.accentInk,
+            indicatorColor = colors.accentTint,
+            unselectedIconColor = colors.muted,
+            unselectedTextColor = colors.muted
+        )
+        Column(modifier = Modifier.background(colors.surface).navigationBarsPadding()) {
+            HorizontalDivider(color = colors.hairline)
+            NavigationBar(
+                containerColor = colors.surface,
+                tonalElevation = 0.dp,
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                modifier = Modifier.height(64.dp)
+            ) {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.AutoMirrored.Outlined.ReceiptLong, contentDescription = null) },
+                    label = { Text("รายการ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                    colors = itemColors
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { openSettings() },
+                    icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                    label = { Text("ตั้งค่า", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                    colors = itemColors
+                )
+            }
+        }
+    }
+
+    private fun openSettings() {
+        refreshUiState()
+        selectedTab = 1
+    }
+
+    private fun setWebNavigation(present: Boolean) {
+        webHasNavigation = present
+        if (store.hasWebNavigation() != present) store.setWebNavigation(present)
     }
 
     private fun setDarkTheme(dark: Boolean) {
@@ -582,16 +569,16 @@ class MainActivity : ComponentActivity() {
                             if (result.count > 0) {
                                 "ลบข้อมูลทั้งหมดแล้ว ${result.count} รายการ"
                             } else {
-                                "ล้างข้อมูลและแคชเรียบร้อยแล้ว"
+                                "ไม่มีรายการให้ลบ"
                             }
                         )
                     }
                     DeleteAllResult.AuthRequired -> {
-                        showToast("กรุณาเข้าสู่ระบบในแท็บรายการก่อน")
+                        showToast("เข้าสู่ระบบก่อน แล้วลบใหม่")
                         selectedTab = 0
                     }
                     is DeleteAllResult.Failure -> {
-                        showToast("ลบข้อมูลไม่สำเร็จ: ${result.message}")
+                        showToast("ลบไม่สำเร็จ ลองใหม่อีกครั้ง")
                     }
                 }
             }
@@ -626,7 +613,7 @@ class MainActivity : ComponentActivity() {
                 refreshUiState()
                 if (created > 0) {
                     lastWebSyncMs = store.getLastSyncTimestampMs()
-                    webReloadToken++
+                    webRefreshToken++
                     showToast("บันทึกยอดที่ค้างไว้แล้ว $created รายการ")
                 }
             }
@@ -645,7 +632,7 @@ class MainActivity : ComponentActivity() {
                 refreshUiState()
                 if (created > 0) {
                     lastWebSyncMs = store.getLastSyncTimestampMs()
-                    webReloadToken++
+                    webRefreshToken++
                     showToast("บันทึกรายการที่ค้างไว้แล้ว $created รายการ")
                 }
             }
@@ -737,11 +724,8 @@ class MainActivity : ComponentActivity() {
         SlipWorkScheduler.enqueueManualScan(this, importCurrentMonth = importCurrentMonth)
         uiState = uiState.copy(
             isScanning = true,
-            scanProgressText = if (importCurrentMonth) {
-                "กำลังค้นหาสลิปของเดือนนี้..."
-            } else {
-                "กำลังตรวจหารูปสลิปใหม่..."
-            }
+            scanProgressText = "กำลังหาสลิป",
+            scanProgress = null
         )
     }
 
@@ -754,24 +738,23 @@ class MainActivity : ComponentActivity() {
                     WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED -> {
                         val cur = info.progress.getInt(SlipFolderScanWorker.PROGRESS_CURRENT, 0)
                         val total = info.progress.getInt(SlipFolderScanWorker.PROGRESS_TOTAL, 0)
-                        val progressText = if (total > 0) {
-                            "กำลังอ่านสลิปใบที่ $cur/$total..."
-                        } else {
-                            "กำลังตรวจหาสลิปใหม่..."
-                        }
-                        uiState = uiState.copy(isScanning = true, scanProgressText = progressText)
+                        uiState = uiState.copy(
+                            isScanning = true,
+                            scanProgressText = if (total > 0) "กำลังอ่านใบที่ $cur จาก $total" else "กำลังหาสลิป",
+                            scanProgress = if (total > 0) (cur - 1).coerceAtLeast(0).toFloat() / total else null
+                        )
                     }
                     WorkInfo.State.SUCCEEDED -> {
                         val created = info.outputData.getInt(SlipFolderScanWorker.OUT_CREATED, 0)
                         val dupes = info.outputData.getInt(SlipFolderScanWorker.OUT_DUPLICATES, 0)
                         val wasScanning = uiState.isScanning
-                        uiState = uiState.copy(isScanning = false, scanProgressText = null)
+                        uiState = uiState.copy(isScanning = false, scanProgressText = null, scanProgress = null)
                         refreshUiState()
                         if (wasScanning) {
                             if (info.outputData.getBoolean(SlipFolderScanWorker.OUT_AUTH_REQUIRED, false)) {
-                                showToast("เข้าสู่ระบบในแท็บรายการก่อน แล้วสแกนใหม่")
+                                showToast("เข้าสู่ระบบก่อน แล้วเช็กสลิปใหม่")
                             } else if (created > 0) {
-                                webReloadToken++
+                                webRefreshToken++
                                 showToast("บันทึกสลิปใหม่แล้ว $created ใบ")
                             } else if (dupes > 0) {
                                 showToast("สลิปใหม่ทั้งหมดเคยบันทึกแล้ว")
@@ -781,7 +764,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     WorkInfo.State.FAILED, WorkInfo.State.CANCELLED -> {
-                        uiState = uiState.copy(isScanning = false, scanProgressText = null)
+                        uiState = uiState.copy(isScanning = false, scanProgressText = null, scanProgress = null)
                         refreshUiState()
                     }
                     else -> Unit
@@ -814,8 +797,9 @@ class MainActivity : ComponentActivity() {
         }
         if (uris.isEmpty()) return
 
-        showToast("กำลังอ่านสลิปที่แชร์มา ${uris.size} ใบ...")
-        lifecycleScope.launch(Dispatchers.IO) {
+        showToast("กำลังอ่านสลิป ${uris.size} ใบ")
+        // Outlives the screen, so a slip is still saved when the user goes straight back to the bank app
+        shareScope.launch {
             var saved = 0
             var duplicates = 0
             var queuedForLogin = 0
@@ -824,14 +808,19 @@ class MainActivity : ComponentActivity() {
 
             OnDeviceSlipOcrSession.open(applicationContext)?.use { session ->
                 for (uri in uris) {
-                    val text = session.readTextFromUri(applicationContext, uri) ?: continue
-                    val parsed = SlipTextParser.parseSlipText(text, System.currentTimeMillis()) ?: continue
+                    val read = session.readSlip(
+                        applicationContext,
+                        uri,
+                        fallbackTimestampMs = System.currentTimeMillis(),
+                        retryAlways = true
+                    )
+                    if (read !is SlipReadResult.Read) continue
                     val result = TransactionUploader.upload(
                         applicationContext,
                         store,
-                        parsed,
+                        read.payload,
                         TransactionUploader.SOURCE_SLIP,
-                        queueIfUnsent = true
+                        announce = isFinishing || isDestroyed
                     )
                     when (result) {
                         is SyncUploadResult.Created -> saved++
@@ -844,8 +833,10 @@ class MainActivity : ComponentActivity() {
 
             withContext(Dispatchers.Main) {
                 refreshUiState()
+                lastWebSyncMs = store.getLastSyncTimestampMs()
                 if (saved > 0) {
-                    webReloadToken++
+                    WidgetUpdater.refreshAllAsync(this@MainActivity)
+                    webRefreshToken++
                     showToast("บันทึกสลิปแล้ว $saved ใบ")
                 } else if (queuedForLogin > 0) {
                     showToast("เข้าสู่ระบบก่อน แล้วจะบันทึกสลิปให้เอง")
@@ -872,10 +863,15 @@ class MainActivity : ComponentActivity() {
                 return
             }
         }
-        showToast("กดค้างที่หน้าจอโฮม → วิดเจ็ต → เลือก DogSearch ($label)")
+        showToast("กดค้างที่หน้าจอโฮม เลือกวิดเจ็ต แล้วหา DogSearch $label")
     }
 
     private fun showToast(message: String) {
         toastMessage = message
+    }
+
+    private companion object {
+        const val WEB_NAVIGATION_WAIT_MS = 8_000L
+        val shareScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

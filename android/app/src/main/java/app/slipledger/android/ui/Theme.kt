@@ -12,25 +12,27 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Same values as the light and dark tokens in src/index.css, so both tabs look like one app
+// Same values as the light and dark tokens in src/index.css, so web and native screens look like one app
 data class DogPalette(
     val canvas: Color,
     val surface: Color,
-    val border: Color,
-    val borderSubtle: Color,
-    val borderStrong: Color,
-    val inkPrimary: Color,
-    val inkSecondary: Color,
-    val forest: Color,
-    val forestDark: Color,
-    val forestTint: Color,
-    val forestText: Color,
-    val expenseRed: Color,
-    val expenseTint: Color,
-    val incomeGreen: Color,
-    val warningAmber: Color,
-    val warningTint: Color,
-    val warningBorder: Color,
+    val subtle: Color,
+    val hairline: Color,
+    val switchOff: Color,
+    val ink: Color,
+    val muted: Color,
+    val hero: Color,
+    val heroMuted: Color,
+    val accent: Color,
+    val accentTint: Color,
+    val accentInk: Color,
+    val accentText: Color,
+    val action: Color,
+    val actionInk: Color,
+    val danger: Color,
+    val income: Color,
+    val warn: Color,
+    val warnTint: Color,
     val foodBg: Color,
     val foodFg: Color,
     val travelBg: Color,
@@ -46,67 +48,71 @@ data class DogPalette(
 )
 
 val DogLightPalette = DogPalette(
-    canvas = Color(0xFFF4F7F4),
+    canvas = Color(0xFFF3F5F4),
     surface = Color(0xFFFFFFFF),
-    border = Color(0xFFDDE5DD),
-    borderSubtle = Color(0xFFEEF3EE),
-    borderStrong = Color(0xFFC2D0C4),
-    inkPrimary = Color(0xFF1C231F),
-    inkSecondary = Color(0xFF5C6A62),
-    forest = Color(0xFF1E7E4E),
-    forestDark = Color(0xFF145A36),
-    forestTint = Color(0xFFE7F6ED),
-    forestText = Color(0xFF1E7E4E),
-    expenseRed = Color(0xFFB91C1C),
-    expenseTint = Color(0xFFFEF2F2),
-    incomeGreen = Color(0xFF167948),
-    warningAmber = Color(0xFF8C510A),
-    warningTint = Color(0xFFFFF7E6),
-    warningBorder = Color(0xFFE8C078),
-    foodBg = Color(0xFFFFF1E4),
-    foodFg = Color(0xFFB54F0A),
-    travelBg = Color(0xFFE8F4FD),
-    travelFg = Color(0xFF0369A1),
-    shopBg = Color(0xFFFCEBF4),
-    shopFg = Color(0xFFBE185D),
-    billBg = Color(0xFFEFEBFD),
-    billFg = Color(0xFF6D28D9),
-    healthBg = Color(0xFFE6F7F5),
-    healthFg = Color(0xFF0F766E),
-    generalBg = Color(0xFFEDF1ED),
-    generalFg = Color(0xFF5C6A62)
+    subtle = Color(0xFFEEF2F0),
+    hairline = Color(0xFFE1E7E4),
+    switchOff = Color(0xFF8A978F),
+    ink = Color(0xFF17211C),
+    muted = Color(0xFF56635C),
+    hero = Color(0xFF114B36),
+    heroMuted = Color(0xFFB7D3C5),
+    accent = Color(0xFF17694A),
+    accentTint = Color(0xFFE3F1EA),
+    accentInk = Color(0xFF0F4D35),
+    accentText = Color(0xFF17694A),
+    action = Color(0xFFF2994A),
+    actionInk = Color(0xFF2B1703),
+    danger = Color(0xFFA82715),
+    income = Color(0xFF0F6B45),
+    warn = Color(0xFF8A4508),
+    warnTint = Color(0xFFFFF1E2),
+    foodBg = Color(0xFFFFF0E2),
+    foodFg = Color(0xFFA34708),
+    travelBg = Color(0xFFE6F2FB),
+    travelFg = Color(0xFF075E92),
+    shopBg = Color(0xFFFBEAF2),
+    shopFg = Color(0xFFA8174F),
+    billBg = Color(0xFFEEEBFB),
+    billFg = Color(0xFF5B2BB8),
+    healthBg = Color(0xFFE2F4F2),
+    healthFg = Color(0xFF0C6660),
+    generalBg = Color(0xFFEBEFED),
+    generalFg = Color(0xFF4C5952)
 )
 
 val DogDarkPalette = DogPalette(
-    canvas = Color(0xFF121618),
-    surface = Color(0xFF1B2023),
-    border = Color(0xFF2C3438),
-    borderSubtle = Color(0xFF232A2E),
-    borderStrong = Color(0xFF404B50),
-    inkPrimary = Color(0xFFF2F6F3),
-    inkSecondary = Color(0xFF9AA9A1),
-    forest = Color(0xFF1E7E4E),
-    forestDark = Color(0xFF86EFAC),
-    forestTint = Color(0xFF152D21),
-    forestText = Color(0xFF4ADE80),
-    expenseRed = Color(0xFFFCA5A5),
-    expenseTint = Color(0xFF30191C),
-    incomeGreen = Color(0xFF4ADE80),
-    warningAmber = Color(0xFFFCD34D),
-    warningTint = Color(0xFF2A2113),
-    warningBorder = Color(0xFF5C4321),
-    foodBg = Color(0xFF322116),
+    canvas = Color(0xFF101513),
+    surface = Color(0xFF171D1A),
+    subtle = Color(0xFF212925),
+    hairline = Color(0xFF29322E),
+    switchOff = Color(0xFF66756D),
+    ink = Color(0xFFEEF3F0),
+    muted = Color(0xFFA3B0A9),
+    hero = Color(0xFF0F3B2B),
+    heroMuted = Color(0xFFA9C9B9),
+    accent = Color(0xFF1D7A56),
+    accentTint = Color(0xFF17342A),
+    accentInk = Color(0xFFA5E3C4),
+    accentText = Color(0xFF6FCF9F),
+    action = Color(0xFFF2994A),
+    actionInk = Color(0xFF2B1703),
+    danger = Color(0xFFFFB0A1),
+    income = Color(0xFF6FCF9F),
+    warn = Color(0xFFF7BD85),
+    warnTint = Color(0xFF33241A),
+    foodBg = Color(0xFF352317),
     foodFg = Color(0xFFFDBA74),
-    travelBg = Color(0xFF152938),
-    travelFg = Color(0xFF7DD3FC),
-    shopBg = Color(0xFF321A2A),
+    travelBg = Color(0xFF172C3B),
+    travelFg = Color(0xFF8AD2FA),
+    shopBg = Color(0xFF361D2B),
     shopFg = Color(0xFFF9A8D4),
-    billBg = Color(0xFF251E38),
-    billFg = Color(0xFFC4B5FD),
-    healthBg = Color(0xFF132D2B),
-    healthFg = Color(0xFF5EEAD4),
-    generalBg = Color(0xFF262D30),
-    generalFg = Color(0xFF9AA9A1)
+    billBg = Color(0xFF29223D),
+    billFg = Color(0xFFC9BBFD),
+    healthBg = Color(0xFF15312E),
+    healthFg = Color(0xFF72E2D4),
+    generalBg = Color(0xFF28312D),
+    generalFg = Color(0xFFB1BDB6)
 )
 
 val LocalDogColors = staticCompositionLocalOf { DogLightPalette }
@@ -117,60 +123,45 @@ fun SlipLedgerTheme(
     content: @Composable () -> Unit
 ) {
     val palette = if (darkTheme) DogDarkPalette else DogLightPalette
-    val scheme = if (darkTheme) {
-        darkColorScheme(
-            primary = palette.forest,
-            onPrimary = Color.White,
-            primaryContainer = palette.forestTint,
-            onPrimaryContainer = palette.forestDark,
-            background = palette.canvas,
-            onBackground = palette.inkPrimary,
-            surface = palette.surface,
-            onSurface = palette.inkPrimary,
-            outline = palette.border,
-            error = palette.expenseRed,
-            onError = Color.White
-        )
-    } else {
-        lightColorScheme(
-            primary = palette.forest,
-            onPrimary = Color.White,
-            primaryContainer = palette.forestTint,
-            onPrimaryContainer = palette.forestDark,
-            background = palette.canvas,
-            onBackground = palette.inkPrimary,
-            surface = palette.surface,
-            onSurface = palette.inkPrimary,
-            outline = palette.border,
-            error = palette.expenseRed,
-            onError = Color.White
-        )
-    }
+    val base = if (darkTheme) darkColorScheme() else lightColorScheme()
+    val scheme = base.copy(
+        primary = palette.accent,
+        onPrimary = Color.White,
+        primaryContainer = palette.accentTint,
+        onPrimaryContainer = palette.accentInk,
+        background = palette.canvas,
+        onBackground = palette.ink,
+        surface = palette.surface,
+        onSurface = palette.ink,
+        onSurfaceVariant = palette.muted,
+        outline = palette.hairline,
+        error = palette.danger
+    )
 
     val typography = Typography(
         titleLarge = TextStyle(
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            lineHeight = 24.sp,
-            color = palette.inkPrimary
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 20.sp,
+            lineHeight = 28.sp,
+            color = palette.ink
         ),
         titleMedium = TextStyle(
             fontWeight = FontWeight.SemiBold,
+            fontSize = 17.sp,
+            lineHeight = 26.sp,
+            color = palette.ink
+        ),
+        bodyLarge = TextStyle(
+            fontWeight = FontWeight.Medium,
             fontSize = 15.sp,
-            lineHeight = 20.sp,
-            color = palette.inkPrimary
+            lineHeight = 23.sp,
+            color = palette.ink
         ),
         bodyMedium = TextStyle(
             fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             lineHeight = 20.sp,
-            color = palette.inkPrimary
-        ),
-        bodySmall = TextStyle(
-            fontWeight = FontWeight.Normal,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-            color = palette.inkSecondary
+            color = palette.muted
         )
     )
 

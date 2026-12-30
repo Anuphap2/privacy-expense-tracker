@@ -7,6 +7,8 @@ import {
   requireAuth,
   timingSafeStringEqual,
 } from "./auth";
+import { recordLoginSuccess, reserveLoginAttempt } from "./loginLimit";
+import { settingsRoute } from "./settings";
 import { transactionsRoute } from "./transactions";
 
 const app = new Hono<AppBindings>();
@@ -60,12 +62,27 @@ app.post("/api/auth/login", async (c) => {
     return c.json({ error: "กรุณากรอกรหัสผ่านหรือ PIN" }, 400);
   }
 
+  const clientAddress = c.req.header("cf-connecting-ip") ?? "unknown";
+  const retryAfter = await reserveLoginAttempt(c.env.DB, c.env.JWT_SECRET, clientAddress);
+  if (retryAfter !== null) {
+    console.warn(JSON.stringify({ event: "auth_login_rate_limited" }));
+    c.header("Retry-After", String(retryAfter));
+    return c.json(
+      {
+        error: `ลองรหัสผ่านหลายครั้งเกินไป รออีก ${Math.ceil(retryAfter / 60)} นาทีแล้วลองใหม่`,
+        code: "TOO_MANY_ATTEMPTS",
+      },
+      429
+    );
+  }
+
   const matched = await timingSafeStringEqual(body.password, c.env.APP_PASSWORD);
   if (!matched) {
     console.log(JSON.stringify({ event: "auth_login_failed" }));
     return c.json({ error: "รหัสผ่านไม่ถูกต้อง", code: "INVALID_CREDENTIALS" }, 401);
   }
 
+  await recordLoginSuccess(c.env.DB, c.env.JWT_SECRET, clientAddress);
   await issueSessionCookie(c);
   console.log(JSON.stringify({ event: "auth_login_success" }));
   return c.json({ authenticated: true });
@@ -77,10 +94,14 @@ app.post("/api/auth/logout", (c) => {
   return c.json({ authenticated: false });
 });
 
-// Protect ALL transaction routes (GET, POST, PUT, DELETE) with HttpOnly JWT cookie
+// Protect ALL transaction and settings routes with HttpOnly JWT cookie
 app.use("/api/transactions", requireAuth);
 app.use("/api/transactions/*", requireAuth);
 app.route("/api/transactions", transactionsRoute);
+
+app.use("/api/settings", requireAuth);
+app.use("/api/settings/*", requireAuth);
+app.route("/api/settings", settingsRoute);
 
 app.notFound((c) => {
   if (c.req.path.startsWith("/api/")) {

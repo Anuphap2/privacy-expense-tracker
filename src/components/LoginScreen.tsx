@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Lock, Moon, Sun } from "lucide-react";
+import { Moon, Settings, Sun } from "lucide-react";
 import { loginWithPassword } from "../lib/api";
+import { getNativeApp } from "../lib/nativeApp";
 import type { ThemeMode } from "../lib/theme";
 import { DogMascot } from "./DogMascot";
 
@@ -24,7 +25,7 @@ export function LoginScreen({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!password.trim()) {
-      setError("กรุณากรอกรหัสผ่านหรือ PIN");
+      setError("ใส่รหัสผ่านก่อนนะ");
       return;
     }
 
@@ -41,91 +42,92 @@ export function LoginScreen({
     }
   }
 
+  const nativeApp = getNativeApp();
+
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--bg-canvas)] px-4 py-10 text-[var(--text-ink)]">
-      <div className="fixed top-4 right-4">
+    <div className="on-hero flex min-h-dvh flex-col bg-[var(--hero)] text-[var(--hero-ink)]">
+      <div className="flex justify-end gap-1 px-3 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <button
           type="button"
           onClick={onToggleTheme}
-          aria-label={theme === "dark" ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}
-          className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
+          aria-label={theme === "dark" ? "ใช้ธีมสว่าง" : "ใช้ธีมมืด"}
+          className="icon-btn"
         >
           {theme === "dark" ? (
-            <Sun className="h-4 w-4" aria-hidden="true" />
+            <Sun className="h-5 w-5" aria-hidden="true" />
           ) : (
-            <Moon className="h-4 w-4" aria-hidden="true" />
+            <Moon className="h-5 w-5" aria-hidden="true" />
           )}
         </button>
+        {nativeApp?.webNavReady && (
+          <button
+            type="button"
+            onClick={() => nativeApp.openAutoSync()}
+            aria-label="ตั้งค่าแอพ"
+            className="icon-btn"
+          >
+            <Settings className="h-5 w-5" aria-hidden="true" />
+          </button>
+        )}
       </div>
 
-      <main className="cozy-card w-full max-w-sm rounded-2xl p-6">
-        <div className="flex flex-col items-center text-center">
-          <DogMascot mood="happy" size={72} />
-          <h1 className="font-brand mt-3 text-xl font-extrabold text-[var(--text-ink)]">
-            DogSearch
-          </h1>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
-            ใส่รหัสผ่านส่วนตัวเพื่อเปิดดูและบันทึกรายการของคุณ
-          </p>
-        </div>
-
-        {!configured && (
-          <div
-            role="alert"
-            className="mt-4 rounded-xl border border-[var(--warn-border)]/50 bg-[var(--warn-tint)] p-3 text-xs leading-relaxed text-[var(--warn)]"
-          >
-            ระบบล็อก API ไว้แล้ว แต่ยังไม่ได้ตั้งค่า{" "}
-            <code className="font-mono font-semibold">APP_PASSWORD</code> บนเซิร์ฟเวอร์ (รัน{" "}
-            <code className="font-mono">npx wrangler secret put APP_PASSWORD</code>)
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
-            <label
-              htmlFor="login-password"
-              className="mb-1.5 block text-xs font-semibold text-[var(--text-muted)]"
-            >
-              รหัสผ่าน / PIN
-            </label>
-            <div className="relative">
-              <Lock
-                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
-                aria-hidden="true"
-              />
-              <input
-                id="login-password"
-                type="password"
-                autoComplete="current-password"
-                autoFocus
-                required
-                disabled={submitting || !configured}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="กรอกรหัสผ่านของคุณ"
-                className="h-12 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] pr-3.5 pl-10 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-faint)] focus:border-[var(--accent-text)] focus:bg-[var(--bg-surface)] focus:outline-none disabled:opacity-50"
-              />
+      <div className="flex flex-1 flex-col justify-end sm:items-center sm:justify-center sm:p-6">
+        <div className="w-full sm:max-w-sm">
+          <div className="flex items-end justify-between gap-4 px-6 sm:px-7">
+            <div className="pb-7">
+              <h1 className="text-[34px] leading-tight font-bold">DogSearch</h1>
+              <p className="mt-1 text-[15px] text-[var(--hero-muted)]">บัญชีส่วนตัวที่จดให้จากสลิป</p>
             </div>
+            <DogMascot
+              mood={error ? "worried" : "happy"}
+              size={104}
+              peeking
+              className="relative z-10 mb-[-3px] shrink-0"
+            />
           </div>
 
-          {error && (
-            <p
-              role="alert"
-              className="rounded-xl bg-[var(--expense-tint)] px-3.5 py-2.5 text-xs font-medium text-[var(--expense-ink)]"
-            >
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting || !configured}
-            className="h-12 w-full rounded-xl bg-[var(--accent)] text-sm font-bold text-[#FFFFFF] shadow-[0_2px_0_#135232] transition-all hover:bg-[var(--accent-hover)] disabled:opacity-50"
-          >
-            {submitting ? "กำลังตรวจสอบ..." : "เข้าสู่ระบบ"}
-          </button>
-        </form>
-      </main>
+          <main className="rounded-t-3xl bg-[var(--bg-surface)] px-6 pt-7 pb-[max(2.5rem,env(safe-area-inset-bottom))] text-[var(--text-ink)] sm:rounded-3xl sm:px-7 sm:pb-7">
+            {!configured && (
+              <p
+                role="alert"
+                className="mb-4 rounded-xl bg-[var(--warn-tint)] p-3.5 text-[15px] text-[var(--warn)]"
+              >
+                เซิร์ฟเวอร์ยังไม่ได้ตั้งรหัสผ่าน รัน{" "}
+                <code className="font-semibold break-all">npx wrangler secret put APP_PASSWORD</code>{" "}
+                แล้วเปิดหน้านี้ใหม่
+              </p>
+            )}
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label htmlFor="login-password" className="label">
+                  รหัสผ่านหรือ PIN
+                </label>
+                <input
+                  id="login-password"
+                  type="password"
+                  autoComplete="current-password"
+                  autoFocus
+                  required
+                  disabled={submitting || !configured}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  aria-invalid={error !== null}
+                  aria-describedby={error ? "login-error" : undefined}
+                  className="field"
+                />
+              </div>
+              {error && (
+                <p id="login-error" role="alert" className="form-error">
+                  {error}
+                </p>
+              )}
+              <button type="submit" disabled={submitting || !configured} className="btn btn-primary w-full">
+                {submitting ? "กำลังเข้าสู่ระบบ" : "เข้าสู่ระบบ"}
+              </button>
+            </form>
+          </main>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import type {
+  AnalyticsResponse,
   CreateTransactionInput,
+  DailyBudgetSnapshot,
   Transaction,
   TransactionsResponse,
   UpdateTransactionInput,
@@ -20,14 +22,20 @@ export class ApiError extends Error {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-    ...init,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+      ...init,
+    });
+  } catch {
+    // The browser's own message is in English ("Failed to fetch")
+    throw new ApiError("ต่ออินเทอร์เน็ตไม่ได้ เช็กเน็ตแล้วลองใหม่", 0, "OFFLINE");
+  }
 
   let payload: Record<string, unknown> = {};
   try {
@@ -107,4 +115,30 @@ export async function deleteTransaction(id: string): Promise<void> {
       method: "DELETE",
     }
   );
+}
+
+export async function deleteAllTransactions(): Promise<{ deleted: boolean; count: number }> {
+  return requestJson<{ deleted: boolean; count: number }>("/api/transactions?confirm=all", {
+    method: "DELETE",
+  });
+}
+
+export async function fetchDailyBudget(): Promise<DailyBudgetSnapshot> {
+  return requestJson<DailyBudgetSnapshot>("/api/settings", {
+    method: "GET",
+  });
+}
+
+export async function updateDailyBudget(dailyBudget: number | null): Promise<DailyBudgetSnapshot> {
+  return requestJson<DailyBudgetSnapshot>("/api/settings", {
+    method: "PUT",
+    body: JSON.stringify({ daily_budget: dailyBudget }),
+  });
+}
+
+export async function fetchAnalytics(year: number, month: string): Promise<AnalyticsResponse> {
+  const params = new URLSearchParams({ year: String(year), month });
+  return requestJson<AnalyticsResponse>(`/api/transactions/analytics?${params.toString()}`, {
+    method: "GET",
+  });
 }

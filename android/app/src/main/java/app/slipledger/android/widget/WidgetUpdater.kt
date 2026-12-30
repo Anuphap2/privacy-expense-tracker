@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -21,6 +22,7 @@ import java.util.Locale
 /** Coordinates fetching fresh budget + monthly totals once and rendering both DogSearch widgets. */
 object WidgetUpdater {
 
+    private const val STALE_AFTER_MS = 3 * 60 * 60 * 1000L
     const val ACTION_REFRESH_WIDGETS = "app.slipledger.android.ACTION_REFRESH_WIDGETS"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -31,21 +33,13 @@ object WidgetUpdater {
         "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."
     )
 
-    fun formatBaht(amount: Double, decimals: Boolean = true): String {
+    /** Whole amounts are shown without ".00", which saves room for large numbers. */
+    fun formatBaht(amount: Double, decimals: Boolean = amount % 1.0 != 0.0): String {
         val nf = NumberFormat.getNumberInstance(Locale.US).apply {
             minimumFractionDigits = if (decimals) 2 else 0
             maximumFractionDigits = if (decimals) 2 else 0
         }
         return "฿${nf.format(amount)}"
-    }
-
-    fun formatThaiDay(isoDate: String): String {
-        val parts = isoDate.split("-")
-        if (parts.size != 3) return "วันนี้"
-        val day = parts[2].toIntOrNull() ?: return "วันนี้"
-        val monthIdx = (parts[1].toIntOrNull() ?: return "วันนี้") - 1
-        if (monthIdx !in 0..11) return "วันนี้"
-        return "$day ${THAI_SHORT_MONTHS[monthIdx]}"
     }
 
     fun formatThaiMonth(monthStr: String): String {
@@ -58,9 +52,10 @@ object WidgetUpdater {
         return "${THAI_SHORT_MONTHS[monthIdx]} $beShort"
     }
 
-    fun formatUpdatedClock(tsMs: Long): String {
-        if (tsMs <= 0L) return ""
-        return TIME_FMT.format(Instant.ofEpochMilli(tsMs))
+    /** Empty while the numbers are fresh, " (เมื่อ 09:15)" once they are a few hours old. */
+    fun staleSuffix(updatedAtMs: Long?, nowMs: Long = System.currentTimeMillis()): String {
+        if (updatedAtMs == null || updatedAtMs <= 0L || nowMs - updatedAtMs < STALE_AFTER_MS) return ""
+        return " (เมื่อ ${TIME_FMT.format(Instant.ofEpochMilli(updatedAtMs))})"
     }
 
     fun openAppPendingIntent(context: Context, requestCode: Int): PendingIntent {
@@ -120,7 +115,8 @@ object WidgetUpdater {
         val appContext = context.applicationContext
         val mgr = AppWidgetManager.getInstance(appContext)
         val store = SyncStore.getInstance(appContext)
-        val snapshot = store.getWidgetSummary()
+        // After midnight the saved numbers belong to yesterday, so start the new day at zero
+        val snapshot = store.getWidgetSummary()?.asOf(LocalDate.now(BANGKOK_ZONE).toString())
 
         val budgetIds = mgr.getAppWidgetIds(ComponentName(appContext, BudgetWidgetProvider::class.java))
         for (id in budgetIds) {

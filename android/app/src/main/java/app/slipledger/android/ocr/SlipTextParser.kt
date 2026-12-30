@@ -6,11 +6,12 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
  * Pure Kotlin parser for Thai bank slip OCR text (K PLUS, Krungthai NEXT, SCB, BBL, KMA, ttb, TrueMoney).
- * Mirrors the TypeScript web parser so desktop and Android extract identical recipient names, categories, and hashes.
+ * Follows the TypeScript web parser (src/lib/slipParser.ts), so phone and web read a slip the same way.
  */
 object SlipTextParser {
 
@@ -61,6 +62,10 @@ object SlipTextParser {
         "(?:จำนวน(?:เงิน)?|ยอด(?:เงิน|โอน|ชำระ)?|amount|total)\\s*[:\\-]?\\s*(?:฿|thb|บาท)?\\s*([0-9][0-9,.\\s]*[.,]\\d{2}|[0-9]{1,3}(?:,[0-9]{3})+)",
         RegexOption.IGNORE_CASE
     )
+    private val AMOUNT_LABEL_ONLY_REGEX = Regex(
+        "(?:จำนวน(?:เงิน)?|ยอด(?:เงิน|โอน|ชำระ)?|amount)\\s*[:.\\-]?$",
+        RegexOption.IGNORE_CASE
+    )
     private val AMOUNT_CURRENCY_REGEX = Regex(
         "(?:฿|thb)\\s*([0-9][0-9,.]*[.,]\\d{2})|([0-9][0-9,.]*[.,]\\d{2})\\s*(?:บาท|thb|฿)",
         RegexOption.IGNORE_CASE
@@ -70,11 +75,11 @@ object SlipTextParser {
     private val BALANCE_LINE_REGEX = Regex("คงเหลือ|balance", RegexOption.IGNORE_CASE)
 
     private val RECIPIENT_INLINE_REGEX = Regex(
-        "(?:ไปยัง|ผู้รับ(?:โอน)?|โอน(?:เงิน)?(?:ไปยัง|ไปให้|ให้|ถึง)|ชำระให้|จ่ายให้|to\\s*[:\\-])\\s*[:\\-]?\\s*(.+)",
+        "(?:ไปยัง|ผู้รับ(?:โอน|เงิน)?|โอน(?:เงิน)?(?:ไปยัง|ไปให้|ให้|ถึง)|ชำระให้|จ่ายให้|to\\s*[:\\-])\\s*[:\\-]?\\s*(.+)",
         RegexOption.IGNORE_CASE
     )
     private val RECIPIENT_LABEL_ONLY_REGEX = Regex(
-        "^(?:ไปยัง|ผู้รับ(?:โอน)?|โอนไปยัง|ถึง|to)\\s*[:\\-]?$",
+        "^(?:ไปยัง|ผู้รับ(?:โอน|เงิน)?|โอนไปยัง|ถึง|to)\\s*[:\\-]?$",
         RegexOption.IGNORE_CASE
     )
     private val HONORIFIC_NAME_REGEX = Regex(
@@ -89,6 +94,40 @@ object SlipTextParser {
         "^(?:ธ\\.?|ธนาคาร)?(?:กสิกรไทย|ไทยพาณิชย์|กรุงไทย|กรุงเทพ|กรุงศรี(?:อยุธยา)?|ออมสิน|ทหารไทยธนชาต|ทีทีบี|ยูโอบี|ซีไอเอ็มบี|เกียรตินาคิน|ธ\\.ก\\.ส\\.?|อาคารสงเคราะห์|kbank|k\\s*plus|scb|ktb|bbl|bay|gsb|ttb|uob|baac|ghb|truemoney|promptpay|พร้อมเพย์)$",
         RegexOption.IGNORE_CASE
     )
+
+    private val LEADING_SPECKS_REGEX = Regex("^[\\s•·\\-–—:>»→↓|_.,'\"*~=]+")
+    private val TRAILING_SPECKS_REGEX = Regex("[\\s•·\\-–—:|_.,'\"*~=]+$")
+    private val MISREAD_COMPANY_REGEX = Regex("^(?:UDA|uon|unn|vdn)\\.?\\s+", RegexOption.IGNORE_CASE)
+    private val MISREAD_CP_ALL_REGEX = Regex("ซี[ฟผ]ี(?=\\s*ออลล์)")
+    private val NAME_LETTERS_REGEX = Regex("[ก-๙a-zA-Z]{2,}")
+    private val SHORT_LATIN_REGEX = Regex("^[a-zA-Z]{1,3}$")
+    private val END_OF_RECIPIENT_REGEX = Regex(
+        "^(?:จำนวน|ยอด|ค่าธรรมเนียม|amount|fee|รหัสอ้างอิง|ref)",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Tesseract writes สระอำ as two characters (นิคหิต + สระอา), with a tone mark before, between or missing
+    private val SPLIT_SARA_AM_REGEX = Regex("\u0E4D([\u0E48-\u0E4B]?)\u0E32")
+    private val TONE_BEFORE_SARA_AM_REGEX = Regex("([\u0E48-\u0E4B])\u0E4D\u0E32")
+    private val SPACED_THOUSANDS_REGEX = Regex("(\\d)[ \\t]*,[ \\t]*(\\d{3})(?!\\d)")
+    private val SPACED_DECIMAL_REGEX = Regex("(\\d)[ \\t]*\\.[ \\t]*(\\d{2})(?![\\d:])")
+
+    private val SLIP_WORDS_REGEX = Regex(
+        "บาท|โอน|จำนวน|ชำระ|สลิป|ธนาคาร|พร้อมเพย์|อ้างอิง|ค่าธรรมเนียม|thb|amount|transfer|payment|\\bref\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** True when the text mentions money or a transfer, so a slower second reading is worth the battery. */
+    fun looksLikeSlip(ocrText: String): Boolean =
+        SLIP_WORDS_REGEX.containsMatchIn(normalizeOcrText(ocrText))
+
+    /** Undoes the spelling and spacing mistakes OCR makes on every Thai slip. */
+    fun normalizeOcrText(raw: String): String =
+        normalizeThaiDigits(raw)
+            .replace(SPLIT_SARA_AM_REGEX, "$1\u0E33")
+            .replace(TONE_BEFORE_SARA_AM_REGEX, "$1\u0E33")
+            .replace(SPACED_THOUSANDS_REGEX, "$1,$2")
+            .replace(SPACED_DECIMAL_REGEX, "$1.$2")
 
     fun normalizeThaiDigits(text: String): String {
         val sb = StringBuilder(text.length)
@@ -127,14 +166,21 @@ object SlipTextParser {
     }
 
     fun extractAmount(rawText: String): Double? {
-        val text = normalizeThaiDigits(rawText)
-        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val lines = normalizeOcrText(rawText).lines().map { it.trim() }.filter { it.isNotEmpty() }
 
         // 1. Line-level context match (ignoring fee & balance lines)
-        for (line in lines) {
+        for ((index, line) in lines.withIndex()) {
             if (FEE_LINE_REGEX.containsMatchIn(line) || BALANCE_LINE_REGEX.containsMatchIn(line)) continue
             AMOUNT_CONTEXT_REGEX.find(line)?.let { m ->
                 parseNumericAmount(m.groupValues[1])?.let { return it }
+            }
+            // Label on this line, value on the next one
+            if (AMOUNT_LABEL_ONLY_REGEX.containsMatchIn(line)) {
+                val next = lines.getOrNull(index + 1) ?: continue
+                if (FEE_LINE_REGEX.containsMatchIn(next) || BALANCE_LINE_REGEX.containsMatchIn(next)) continue
+                ANY_DECIMAL_REGEX.find(next)?.let { m ->
+                    parseNumericAmount(m.groupValues[1])?.let { return it }
+                }
             }
         }
 
@@ -166,15 +212,21 @@ object SlipTextParser {
     }
 
     fun extractRecipientName(rawText: String): String? {
-        val lines = rawText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val lines = normalizeOcrText(rawText).lines().map { it.trim() }.filter { it.isNotEmpty() }
 
         fun cleanCandidate(raw: String): String? {
             var s = raw
-                .replace(Regex("^(?:ไปยัง|ผู้รับ(?:โอน)?|โอน(?:เงิน)?(?:ไปยัง|ไปให้|ให้|ถึง)|ชำระให้|จ่ายให้|ถึง|to)\\s*[:\\-]?\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(LEADING_SPECKS_REGEX, "")
+                .replace(Regex("^(?:ไปยัง|ผู้รับ(?:โอน|เงิน)?|โอน(?:เงิน)?(?:ไปยัง|ไปให้|ให้|ถึง)|ชำระให้|จ่ายให้|ถึง|to(?![a-z]))\\s*[:\\-]?\\s*", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("\\s{2,}"), " ")
+                .replace(TRAILING_SPECKS_REGEX, "")
+                .replace(MISREAD_COMPANY_REGEX, "บจก. ")
+                .replace(MISREAD_CP_ALL_REGEX, "ซีพี")
                 .trim()
-                .trim(':', '-', '.', '|', '"', '\'')
             if (s.length < 2) return null
+            if (!NAME_LETTERS_REGEX.containsMatchIn(s)) return null
+            // Leftover specks of a logo read as "ay" or "aw"; real short names are capitals (KFC, AIS)
+            if (SHORT_LATIN_REGEX.matches(s) && s != s.uppercase()) return null
             if (NON_RECIPIENT_LINE_REGEX.containsMatchIn(s)) return null
             if (BANK_ONLY_LINE_REGEX.matches(s)) return null
             if (s.count { it.isDigit() } > s.length / 2) return null
@@ -182,19 +234,25 @@ object SlipTextParser {
             return s
         }
 
+        /** The name is within a few lines of the label, below a bank name or a masked account number. */
+        fun findBelow(labelIndex: Int): String? {
+            for (offset in 1..4) {
+                val next = lines.getOrNull(labelIndex + offset) ?: return null
+                if (END_OF_RECIPIENT_REGEX.containsMatchIn(next)) return null
+                cleanCandidate(next)?.let { return it }
+            }
+            return null
+        }
+
         // Pass 1: Look right after "ไปยัง / ผู้รับ / To"
         for (i in lines.indices) {
             val line = lines[i]
             if (RECIPIENT_LABEL_ONLY_REGEX.matches(line)) {
-                for (offset in 1..2) {
-                    val next = lines.getOrNull(i + offset) ?: break
-                    cleanCandidate(next)?.let { return it }
-                }
+                findBelow(i)?.let { return it }
             }
             RECIPIENT_INLINE_REGEX.find(line)?.let { m ->
                 cleanCandidate(m.groupValues[1])?.let { return it }
-                val next = lines.getOrNull(i + 1)
-                if (next != null) cleanCandidate(next)?.let { return it }
+                findBelow(i)?.let { return it }
             }
         }
 
@@ -220,13 +278,14 @@ object SlipTextParser {
     }
 
     fun extractTransactionTimestampMs(rawText: String, fallbackMs: Long): Long {
-        val text = normalizeThaiDigits(rawText)
+        val text = normalizeOcrText(rawText)
 
         // Thai month date: e.g. "30 ธ.ค. 69 14:30" or "30 ธ.ค. 2569 - 14:30"
         val thaiDateRegex = Regex(
-            "(\\d{1,2})\\s*(ม\\.?ค\\.?|ก\\.?พ\\.?|มี\\.?ค\\.?|เม\\.?ย\\.?|พ\\.?ค\\.?|มิ\\.?ย\\.?|ก\\.?ค\\.?|ส\\.?ค\\.?|ก\\.?ย\\.?|ต\\.?ค\\.?|พ\\.?ย\\.?|ธ\\.?ค\\.?|มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม)\\s*(\\d{2,4})(?:[\\s,\\-เวลา]+(\\d{1,2})[:.](\\d{2}))?"
+            "(?<!\\d)(\\d{1,2})\\s*(ม\\.?ค\\.?|ก\\.?พ\\.?|มี\\.?ค\\.?|เม\\.?ย\\.?|พ\\.?ค\\.?|มิ\\.?ย\\.?|ก\\.?ค\\.?|ส\\.?ค\\.?|ก\\.?ย\\.?|ต\\.?ค\\.?|พ\\.?ย\\.?|ธ\\.?ค\\.?|มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม)\\s*(\\d{2,4})(?:[\\s,\\-–—เวลา]+(\\d{1,2})\\s*[:.]\\s*(\\d{2}))?"
         )
-        thaiDateRegex.find(text)?.let { m ->
+        val thaiMatch = thaiDateRegex.findAll(text).firstOrNull { !isStrayDigitBeforeMonth(text, it) }
+        thaiMatch?.let { m ->
             val day = m.groupValues[1].toIntOrNull()
             val monthKey = m.groupValues[2].replace(" ", "")
             val month = THAI_MONTHS[monthKey] ?: THAI_MONTHS[monthKey.replace(".", "")]
@@ -288,8 +347,100 @@ object SlipTextParser {
             }
         }
 
-        return fallbackMs
+        // Day, year and time are readable but the Thai month is not ("28 5.A. 69 23:59")
+        return recoverDateWithGarbledMonth(text, fallbackMs) ?: fallbackMs
     }
+
+    /** "21 5ธ.ค. 69": the 5 is part of a misread month, and the real day is the 21 before it. */
+    private fun isStrayDigitBeforeMonth(text: String, match: MatchResult): Boolean {
+        val dayIsGluedToMonth = match.groupValues[1].length == 1 &&
+            !text[match.range.first + 1].isWhitespace()
+        return dayIsGluedToMonth &&
+            DAY_AT_END_REGEX.containsMatchIn(text.substring(0, match.range.first).takeLast(6))
+    }
+
+    private data class MonthGuess(val months: List<Int>, val firstLetterKnown: Boolean)
+
+    private fun guessMonths(token: String): MonthGuess {
+        val letters = token.replace(MONTH_NOISE_REGEX, "")
+        val last = letters.takeLast(1)
+        val first = letters.dropLast(1)
+
+        val byEnding = when {
+            last.isEmpty() -> ALL_MONTHS
+            last in "คAศด" -> listOf(1, 3, 5, 7, 8, 10, 12)
+            last in "ยuUyผ" -> listOf(4, 6, 9, 11)
+            last in "พwW" -> listOf(2)
+            else -> ALL_MONTHS
+        }
+        val lookalike = MONTH_LOOKALIKES.firstOrNull { (regex, _) -> regex.containsMatchIn(first) }
+        val months = lookalike?.second?.filter { it in byEnding }.orEmpty()
+        return if (months.isNotEmpty()) MonthGuess(months, true) else MonthGuess(byEnding, false)
+    }
+
+    /**
+     * Small Thai month abbreviations are the least reliable part of a slip ("ธ.ค." comes back as "5.A.").
+     * Works out the month from look-alike letters, and uses the time the picture was saved to settle ties.
+     */
+    private fun recoverDateWithGarbledMonth(text: String, savedAtMs: Long): Long? {
+        val savedYear = Instant.ofEpochMilli(savedAtMs).atOffset(BANGKOK_OFFSET).year
+        for (match in GARBLED_DATE_REGEX.findAll(text)) {
+            val (dayText, token, yearText, hourText, minuteText) = match.destructured
+            if (!MONTH_LETTER_REGEX.containsMatchIn(token)) continue
+            val year = normalizeYear(yearText.toInt(), preferBuddhist = true)
+            if (year > savedYear + 1) continue
+
+            val readings = mutableListOf(dayText.toInt() to token)
+            // "15.ค." may be day 1 followed by "ธ.ค." whose first letter was read as a digit
+            if (dayText.length == 2 && (token[0] == '.' || token[0].isWhitespace()) && dayText[1] in "568") {
+                readings.add(dayText.take(1).toInt() to dayText.drop(1) + token)
+            }
+
+            var bestMs: Long? = null
+            var bestDistance = Long.MAX_VALUE
+            for ((day, monthToken) in readings) {
+                val guess = guessMonths(monthToken)
+                for (month in guess.months) {
+                    val ms = buildIsoMs(year, month, day, hourText.toInt(), minuteText.toInt()) ?: continue
+                    val age = savedAtMs - ms
+                    // A picture cannot be older than the transfer it shows, so later dates rank last
+                    val distance = if (age < -DAY_MS) -age + 366 * DAY_MS else abs(age)
+                    // With nothing but the day to go on, only trust a slip saved right after the transfer
+                    val isBlindGuess = !guess.firstLetterKnown && guess.months.size == ALL_MONTHS.size
+                    if (isBlindGuess && distance > 2 * DAY_MS) continue
+                    if (distance < bestDistance) {
+                        bestDistance = distance
+                        bestMs = ms
+                    }
+                }
+            }
+            if (bestMs != null) return bestMs
+        }
+        return null
+    }
+
+    private const val DAY_MS = 24 * 60 * 60 * 1000L
+    private val ALL_MONTHS = (1..12).toList()
+    private val DAY_AT_END_REGEX = Regex("(?:^|\\D)[0-3]?\\d[ \\t]+$")
+    private val MONTH_LETTER_REGEX = Regex("[ก-๙A-Za-z]")
+    private val MONTH_NOISE_REGEX = Regex("[\\s.,·'\"“”:;_*\u0E38\u0E39]")
+    private val GARBLED_DATE_REGEX = Regex(
+        "(?<!\\d)([0-3]?\\d)\\s*([5-9]?[^\\d\\s:/][^\\d:/\\n]{0,9}?)\\s*(25\\d{2}|20\\d{2}|\\d{2})(?!\\d)" +
+            "[\\s,.\\-–—]*(?:เวลา\\s*)?([01]?\\d|2[0-3])\\s*[:.]\\s*([0-5]\\d)(?!\\d)"
+    )
+
+    /** Letters the OCR engine commonly mistakes for the first letter of a Thai month abbreviation. */
+    private val MONTH_LOOKALIKES: List<Pair<Regex, List<Int>>> = listOf(
+        Regex("ม\u0E35") to listOf(3),
+        Regex("ม\u0E34") to listOf(6),
+        Regex("เ") to listOf(4),
+        Regex("[ธฮรB568Ss]$") to listOf(12),
+        Regex("[พผฟฬwWv]$") to listOf(5, 11),
+        Regex("[กถภnf]$") to listOf(2, 7, 9),
+        Regex("[สลa]$") to listOf(8),
+        Regex("[ตดฅm]$") to listOf(10),
+        Regex("[มนuU]$") to listOf(1, 3, 4, 6)
+    )
 
     /**
      * When OCR reads a slip date without HH:mm, inherit the file timestamp's hour/minute if
@@ -356,7 +507,7 @@ object SlipTextParser {
         val bankName = detectBankName(rawText)
         val recipientName = extractRecipientName(rawText)
         val note = buildAutoNote(recipientName, bankName)
-        val category = inferCategory(rawText, recipientName)
+        val category = inferCategory(normalizeOcrText(rawText), recipientName)
         val txMs = extractTransactionTimestampMs(rawText, fallbackTimestampMs)
         val iso = DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(txMs))
 

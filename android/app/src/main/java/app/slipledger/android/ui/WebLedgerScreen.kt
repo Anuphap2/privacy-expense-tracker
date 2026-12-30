@@ -1,7 +1,9 @@
 package app.slipledger.android.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.ValueCallback
@@ -11,7 +13,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,20 +22,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,28 +45,41 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * Leak-free embedded WebView displaying the live SlipLedger web dashboard.
+ * Leak-free embedded WebView displaying the live DogSearch web dashboard.
  * Properly destroys WebView and detaches callbacks on disposal.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebLedgerScreen(
     url: String,
+    /** Increase to load the page from scratch, e.g. after signing out. */
     reloadToken: Int,
+    /** Increase to show new transactions without losing the scroll position. */
+    refreshToken: Int,
     darkTheme: Boolean,
+    /** False while the settings screen covers the page, so Back closes that first. */
+    isInFront: Boolean,
     bridge: WebAppBridge,
+    hasError: Boolean,
+    onErrorChange: (Boolean) -> Unit,
+    onPageStarted: () -> Unit,
+    onPageLoaded: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRequestFileChooser: (ValueCallback<Array<Uri>>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val colors = LocalDogColors.current
     var loadProgress by remember { mutableIntStateOf(0) }
-    var hasError by remember { mutableStateOf(false) }
+    val currentOnErrorChange by rememberUpdatedState(onErrorChange)
+    val currentOnPageStarted by rememberUpdatedState(onPageStarted)
+    val currentOnPageLoaded by rememberUpdatedState(onPageLoaded)
 
     val webView = remember(context) {
         WebView(context).apply {
@@ -96,8 +113,13 @@ fun WebLedgerScreen(
                     return true
                 }
 
+                override fun onPageStarted(view: WebView?, startedUrl: String?, favicon: Bitmap?) {
+                    currentOnPageStarted()
+                }
+
                 override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                     loadProgress = 100
+                    currentOnPageLoaded()
                 }
 
                 override fun onReceivedError(
@@ -106,7 +128,7 @@ fun WebLedgerScreen(
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
-                        hasError = true
+                        currentOnErrorChange(true)
                     }
                 }
             }
@@ -131,12 +153,33 @@ fun WebLedgerScreen(
 
     LaunchedEffect(reloadToken, url) {
         if (reloadToken > 0) {
-            hasError = false
+            onErrorChange(false)
             if (webView.url == null || !webView.url!!.startsWith(url)) {
                 webView.loadUrl(url)
             } else {
                 webView.reload()
             }
+        }
+    }
+
+    LaunchedEffect(refreshToken) {
+        if (refreshToken > 0) {
+            if (hasError) {
+                onErrorChange(false)
+                webView.loadUrl(url)
+            } else {
+                webView.evaluateJavascript(WebAppBridge.REFRESH_SCRIPT, null)
+            }
+        }
+    }
+
+    // Open sheets on the page add a history entry, so Back closes a sheet before it leaves the app
+    BackHandler(enabled = isInFront) {
+        val activity = context as? Activity
+        when {
+            webView.canGoBack() -> webView.goBack()
+            activity?.isTaskRoot == true -> activity.moveTaskToBack(true)
+            else -> activity?.finish()
         }
     }
 
@@ -169,61 +212,53 @@ fun WebLedgerScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.border),
-                    modifier = Modifier.fillMaxWidth()
+                DogMascotBadge(size = 88.dp)
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(text = "เปิดรายการไม่ได้", style = MaterialTheme.typography.titleLarge)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง สลิปใหม่จะเก็บไว้จดให้ทีหลัง",
+                    fontSize = 15.sp,
+                    lineHeight = 23.sp,
+                    textAlign = TextAlign.Center,
+                    color = colors.muted
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Button(
+                    onClick = {
+                        onErrorChange(false)
+                        webView.loadUrl(url)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.heightIn(min = 50.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        DogMascotBadge(size = 64.dp)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "เชื่อมต่อเว็บ DogSearch ไม่ได้",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                            color = colors.inkPrimary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "ตรวจอินเทอร์เน็ตแล้วลองโหลดใหม่อีกครั้ง",
-                            fontSize = 13.sp,
-                            color = colors.inkSecondary
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = {
-                                hasError = false
-                                webView.loadUrl(url)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.forest,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text("ลองใหม่", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                    Text("ลองใหม่", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(onClick = onOpenSettings, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("ตั้งค่า", fontSize = 15.sp, color = colors.accentText)
                 }
             }
         } else {
             AndroidView(
-                factory = { webView },
+                factory = {
+                    // Coming back from the error screen, the view may still sit in its previous holder
+                    (webView.parent as? ViewGroup)?.removeView(webView)
+                    webView
+                },
                 modifier = Modifier.fillMaxSize()
             )
             if (loadProgress in 1..99) {
                 LinearProgressIndicator(
                     progress = { loadProgress / 100f },
-                    color = colors.forestText,
-                    trackColor = colors.borderSubtle,
+                    color = colors.action,
+                    trackColor = Color.Transparent,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
+                        .height(3.dp)
                         .align(Alignment.TopCenter)
                 )
             }

@@ -234,4 +234,38 @@ class SlipLedgerParsersTest {
         assertNotNull(secondTransfer)
         assertFalse(ktbPromptPay.slipHash == secondTransfer!!.slipHash)
     }
+
+    @Test
+    fun recoversTheMonthWhenOcrGarblesIt() {
+        val savedAt = Instant.parse("2026-12-28T17:05:00Z").toEpochMilli()
+        fun dateOf(line: String, savedMs: Long = savedAt): String =
+            Instant.ofEpochMilli(SlipTextParser.extractTransactionTimestampMs(line, savedMs)).toString()
+
+        assertEquals("2026-12-28T16:59:00Z", dateOf("28 5.A. 69 23:59 น."))
+        assertEquals("2026-12-21T02:15:00Z", dateOf("21 5ธ.ค. 69 09:15 น."))
+        // Saved on 1 December, so this is day 1 with "ธ" read as a 5, not the 15th
+        val firstOfDecember = Instant.parse("2026-12-01T02:00:00Z").toEpochMilli()
+        assertEquals("2026-12-01T01:30:00Z", dateOf("15.ค. 69 08:30 น.", firstOfDecember))
+        assertEquals("2026-11-03T05:20:00Z", dateOf("3 w.ย. 69 12:20 น."))
+        // Nothing but the day to go on, and the picture was saved long after it: keep the saved time
+        assertEquals("2026-12-28T17:05:00Z", dateOf("3 ?x? 69 12:20 น."))
+    }
+
+    @Test
+    fun readsRecipientAndAmountFromMessyOcr() {
+        val raw = """
+            ไปยัง
+            aw
+            UDA. ซีฟี ออลล์
+            xxx-x-x1234-x
+            จํานวน:
+            1,250.00 บาท
+        """.trimIndent()
+        assertEquals("บจก. ซีพี ออลล์", SlipTextParser.extractRecipientName(raw))
+        assertEquals(1250.0, SlipTextParser.extractAmount(raw)!!, 0.001)
+        assertEquals("Tops Daily", SlipTextParser.extractRecipientName("ไปยัง Tops Daily"))
+        assertEquals("ร้านน้ำชา", SlipTextParser.normalizeOcrText("ร้านนํ้าชา"))
+        assertTrue(SlipTextParser.looksLikeSlip("จํานวน 50"))
+        assertFalse(SlipTextParser.looksLikeSlip("IMG holiday beach"))
+    }
 }

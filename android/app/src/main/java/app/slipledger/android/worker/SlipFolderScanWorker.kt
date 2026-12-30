@@ -8,13 +8,16 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.slipledger.android.SlipLedgerApp
+import app.slipledger.android.data.ParsedTransactionPayload
 import app.slipledger.android.data.SlipLedgerApi
 import app.slipledger.android.data.SyncStore
 import app.slipledger.android.data.SyncUploadResult
 import app.slipledger.android.data.TransactionUploader
 import app.slipledger.android.ocr.FilenameTimestampParser
 import app.slipledger.android.ocr.OnDeviceSlipOcrSession
-import app.slipledger.android.ocr.SlipTextParser
+import app.slipledger.android.ocr.SlipReadResult
+import app.slipledger.android.service.SyncNotifier
+import app.slipledger.android.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,6 +47,7 @@ class SlipFolderScanWorker(
         val store = SyncStore.getInstance(applicationContext)
         val isManual = inputData.getBoolean(KEY_MANUAL, false)
         val importCurrentMonth = inputData.getBoolean(KEY_IMPORT_CURRENT_MONTH, false)
+        if (inputData.getBoolean(KEY_FLUSH_ONLY, false)) return@withContext flushOnly(store)
         val rearmTrigger = inputData.getBoolean(KEY_REARM_TRIGGER, false)
 
         try {
@@ -57,6 +61,13 @@ class SlipFolderScanWorker(
                 SlipWorkScheduler.armMediaContentTrigger(applicationContext)
             }
         }
+    }
+
+    private fun flushOnly(store: SyncStore): Result {
+        if (!SlipLedgerApi.hasSession(store)) return Result.success()
+        if (TransactionUploader.flushPending(applicationContext, store) > 0) notifySynced()
+        val isDone = store.getPendingUploads().isEmpty() || !SlipLedgerApi.hasSession(store)
+        return if (isDone || runAttemptCount >= MAX_FLUSH_ATTEMPTS) Result.success() else Result.retry()
     }
 
     private suspend fun runScanLocked(
@@ -127,9 +138,12 @@ class SlipFolderScanWorker(
 
         val batch = candidates.take(maxBatch)
 
-        var createdCount = 0
+        val created = mutableListOf<ParsedTransactionPayload>()
         var duplicateCount = 0
+        var queuedCount = 0
         var authRequired = false
+        // A few slips are announced one by one, a whole month as one summary
+        val announceEach = batch.size <= TransactionUploader.MAX_SINGLE_NOTIFICATIONS
 
         OnDeviceSlipOcrSession.open(applicationContext)?.use { ocrSession ->
             for ((index, doc) in batch.withIndex()) {
@@ -143,72 +157,41 @@ class SlipFolderScanWorker(
                     )
                 )
 
-                val ocrText = ocrSession.readTextFromUri(applicationContext, doc.uri)
-                if (ocrText.isNullOrBlank()) {
-                    store.markFilesSeen(listOf(doc.key))
-                    continue
-                }
-
-                val parsed = SlipTextParser.parseSlipText(
-                    rawText = ocrText,
-                    fallbackTimestampMs = doc.lastModifiedMs
-                )
-                if (parsed == null) {
-                    store.markFilesSeen(listOf(doc.key))
-                    continue
-                }
-
-                // Cross-source dedup: skip if BankNotificationListenerService already saved this transfer
-                if (store.isDuplicateTransfer(
+                val read = ocrSession.readSlip(applicationContext, doc.uri, doc.lastModifiedMs)
+                if (read is SlipReadResult.Read) {
+                    val result = TransactionUploader.upload(
+                        applicationContext,
+                        store,
+                        read.payload,
                         TransactionUploader.SOURCE_SLIP,
-                        parsed.type,
-                        parsed.amount,
-                        parsed.eventTimestampMs,
-                        parsed.slipHash
+                        announce = announceEach
                     )
-                ) {
-                    duplicateCount++
-                    store.markFilesSeen(listOf(doc.key))
-                    continue
-                }
-
-                val result = TransactionUploader.upload(
-                    applicationContext,
-                    store,
-                    parsed,
-                    TransactionUploader.SOURCE_SLIP,
-                    queueIfUnsent = false
-                )
-                when (result) {
-                    is SyncUploadResult.Created -> {
-                        createdCount++
-                        store.markFilesSeen(listOf(doc.key))
-                    }
-                    SyncUploadResult.Duplicate -> {
-                        duplicateCount++
-                        store.markFilesSeen(listOf(doc.key))
-                    }
-                    // Leave the file unseen so it is read again after signing in
-                    SyncUploadResult.AuthRequired -> authRequired = true
-                    is SyncUploadResult.Failure -> {
-                        // Do NOT mark as seen if retryable network error, so next run retries cleanly
-                        if (!result.retryable) {
-                            store.markFilesSeen(listOf(doc.key))
-                        }
+                    when (result) {
+                        is SyncUploadResult.Created -> created.add(read.payload)
+                        SyncUploadResult.Duplicate -> duplicateCount++
+                        SyncUploadResult.AuthRequired -> authRequired = true
+                        is SyncUploadResult.Failure -> if (result.retryable) queuedCount++
                     }
                 }
+                // Anything unsent is in the upload queue by now, so the picture never has to be read again
+                store.markFilesSeen(listOf(doc.key))
                 if (authRequired) break
             }
         }
 
-        if (createdCount > 0) {
+        if (queuedCount > 0 && !announceEach) SyncNotifier.notifyQueuedBatch(applicationContext, queuedCount)
+        if (created.isNotEmpty()) {
+            if (!announceEach) {
+                SyncNotifier.notifyBatch(applicationContext, created)
+                WidgetUpdater.refreshAllAsync(applicationContext)
+            }
             notifySynced()
         }
 
         return Result.success(
             workDataOf(
                 OUT_SCANNED to batch.size,
-                OUT_CREATED to createdCount + flushedCount,
+                OUT_CREATED to created.size + flushedCount,
                 OUT_DUPLICATES to duplicateCount,
                 OUT_AUTH_REQUIRED to authRequired
             )
@@ -322,6 +305,7 @@ class SlipFolderScanWorker(
         const val KEY_MANUAL = "manual"
         const val KEY_IMPORT_CURRENT_MONTH = "import_current_month"
         const val KEY_REARM_TRIGGER = "rearm_trigger"
+        const val KEY_FLUSH_ONLY = "flush_only"
         const val PROGRESS_CURRENT = "progress_current"
         const val PROGRESS_TOTAL = "progress_total"
         const val PROGRESS_NAME = "progress_name"
@@ -330,6 +314,7 @@ class SlipFolderScanWorker(
         const val OUT_DUPLICATES = "out_duplicates"
         const val OUT_AUTH_REQUIRED = "out_auth_required"
 
+        private const val MAX_FLUSH_ATTEMPTS = 8
         private const val MAX_FOLDER_DEPTH = 2
         private const val MAX_BACKGROUND_BATCH = 12
         private const val MAX_MANUAL_BATCH = 100

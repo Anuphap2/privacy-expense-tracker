@@ -42,6 +42,13 @@ export function formatBaht(amount: number): string {
   return `฿${THAI_CURRENCY.format(amount)}`;
 }
 
+/** For large figures: drops the satang when there are none, e.g. ฿183 but ฿183.50. */
+export function formatBahtShort(amount: number): string {
+  const sign = amount < 0 ? "-" : "";
+  const absolute = Math.abs(amount);
+  return `${sign}฿${Number.isInteger(absolute) ? absolute.toLocaleString("en-US") : THAI_CURRENCY.format(absolute)}`;
+}
+
 export function formatNumber(amount: number): string {
   return THAI_CURRENCY.format(amount);
 }
@@ -70,6 +77,16 @@ export function formatDayGroupLabel(dayKey: string, now: Date = new Date()): str
   const date = new Date(`${dayKey}T12:00:00+07:00`);
   if (Number.isNaN(date.getTime())) return dayKey;
   return THAI_DAY_HEADER_FORMAT.format(date);
+}
+
+/** The list already shows who and which direction, so "โอนให้ " in front of every name is noise. */
+export function getDisplayName(note: string | null, category: string): string {
+  const name = note?.replace(/^(?:โอนให้|รับเงินจาก|จ่ายให้|ชำระให้)\s+/, "").trim();
+  return name || category;
+}
+
+export function getMonthOfIsoDate(isoString: string): string {
+  return getBangkokDayKey(isoString).slice(0, 7);
 }
 
 export function getCurrentMonthValue(): string {

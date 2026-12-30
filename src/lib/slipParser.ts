@@ -68,6 +68,9 @@ const ENGLISH_MONTHS: Record<string, number> = {
 export function normalizeOcrText(raw: string): string {
   return raw
     .replace(/[๐-๙]/g, (digit) => THAI_DIGITS[digit] ?? digit)
+    // Tesseract writes สระอำ as two characters (นํ้า, จํานวน); fold them into the usual spelling.
+    .replace(/ํ([่-๋]?)า/g, "$1ำ")
+    .replace(/([่-๋])ํา/g, "$1ำ")
     .replace(/\r\n?/g, "\n")
     .replace(/(\d)\s*,\s*(\d{3})/g, "$1,$2")
     .replace(/(\d)\s*\.\s*(\d{2})\b/g, "$1.$2")
@@ -233,6 +236,86 @@ function extractTimeFromSegment(text: string): { hour: number; minute: number; s
   };
 }
 
+/** Letters the OCR engine commonly mistakes for the first letter of a Thai month abbreviation. */
+const MONTH_FIRST_LETTER_LOOKALIKES: Array<{ regex: RegExp; months: number[] }> = [
+  { regex: /มี/, months: [3] },
+  { regex: /มิ/, months: [6] },
+  { regex: /เ/, months: [4] },
+  { regex: /[ธฮรB568Ss]$/, months: [12] },
+  { regex: /[พผฟฬwWv]$/, months: [5, 11] },
+  { regex: /[กถภnf]$/, months: [2, 7, 9] },
+  { regex: /[สลa]$/, months: [8] },
+  { regex: /[ตดฅm]$/, months: [10] },
+  { regex: /[มนuU]$/, months: [1, 3, 4, 6] },
+];
+const MONTHS_ENDING_KHO = [1, 3, 5, 7, 8, 10, 12];
+const MONTHS_ENDING_YO = [4, 6, 9, 11];
+const ALL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function guessMonths(token: string): { months: number[]; firstLetterKnown: boolean } {
+  const letters = token.replace(/[\s.,·'"“”:;_*ุู]/g, "");
+  const last = letters.slice(-1);
+  const first = letters.slice(0, -1);
+
+  let byEnding = ALL_MONTHS;
+  if (/[คAศด]/.test(last)) byEnding = MONTHS_ENDING_KHO;
+  else if (/[ยuUyผ]/.test(last)) byEnding = MONTHS_ENDING_YO;
+  else if (/[พwW]/.test(last)) byEnding = [2];
+
+  const lookalike = MONTH_FIRST_LETTER_LOOKALIKES.find(({ regex }) => regex.test(first));
+  const months = lookalike ? lookalike.months.filter((month) => byEnding.includes(month)) : [];
+  if (months.length > 0) {
+    return { months, firstLetterKnown: true };
+  }
+  return { months: byEnding, firstLetterKnown: false };
+}
+
+/**
+ * Small Thai month abbreviations are the least reliable part of a slip ("ธ.ค." comes back as "5.A.").
+ * Work out the month from look-alike letters, and use the time the picture was saved to settle ties.
+ */
+function recoverDateWithGarbledMonth(text: string, savedAt: Date): string | null {
+  const regex =
+    /(?<!\d)([0-3]?\d)\s*([5-9]?[^\d\s:/\n][^\d:/\n]{0,9}?)\s*(25\d{2}|20\d{2}|\d{2})(?!\d)[\s,.\-–—]*(?:เวลา\s*)?([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?!\d)/g;
+
+  for (const match of text.matchAll(regex)) {
+    const [, dayText, token, yearText, hourText, minuteText] = match;
+    if (!/[ก-๙A-Za-z]/.test(token)) continue;
+    const year = toGregorianYear(Number.parseInt(yearText, 10), true);
+    if (year < 2015 || year > savedAt.getUTCFullYear() + 1) continue;
+
+    const readings = [{ day: Number.parseInt(dayText, 10), token }];
+    // "15.ค." may be day 1 followed by "ธ.ค." whose first letter was read as a digit.
+    if (dayText.length === 2 && /^[.\s]/.test(token) && /[568]$/.test(dayText)) {
+      readings.push({ day: Number.parseInt(dayText[0], 10), token: dayText[1] + token });
+    }
+
+    let best: { iso: string; distance: number } | null = null;
+    for (const reading of readings) {
+      const { months, firstLetterKnown } = guessMonths(reading.token);
+      for (const month of months) {
+        const iso = buildBangkokIsoDate(
+          year,
+          month,
+          reading.day,
+          Number.parseInt(hourText, 10),
+          Number.parseInt(minuteText, 10)
+        );
+        if (!iso) continue;
+        const age = savedAt.getTime() - new Date(iso).getTime();
+        // A picture cannot be older than the transfer it shows, so later dates rank last.
+        const distance = age < -DAY_MS ? -age + 366 * DAY_MS : Math.abs(age);
+        // With nothing but the day to go on, only trust a slip saved right after the transfer.
+        if (!firstLetterKnown && months.length === ALL_MONTHS.length && distance > 2 * DAY_MS) continue;
+        if (!best || distance < best.distance) best = { iso, distance };
+      }
+    }
+    if (best) return best.iso;
+  }
+  return null;
+}
+
 export function extractTransactionDate(
   rawText: string,
   fallbackNow: Date = new Date()
@@ -242,7 +325,8 @@ export function extractTransactionDate(
   // 1. Thai month format: e.g. "30 ธ.ค. 69 14:30 น." or "30 ธันวาคม 2569 - 14:30"
   for (const { pattern, month } of THAI_MONTHS) {
     const regex = new RegExp(
-      `(\\d{1,2})\\s+${pattern}\\s+(\\d{2,4})(?:[\\s,\\-–—]+([01]?\\d|2[0-3])\\s*[:.]\\s*([0-5]\\d)(?:\\s*[:.]\\s*([0-5]\\d))?)?`,
+      // The second lookbehind leaves "21 5ธ.ค." (a stray digit stuck to the month) to the recovery step.
+      `(?<!\\d)(?<![0-3]\\d[ \\t]+(?=\\d[^\\d\\s]))(\\d{1,2})\\s*${pattern}\\s*(\\d{4}|\\d{2})(?!\\d)(?:[\\s,\\-–—]+([01]?\\d|2[0-3])\\s*[:.]\\s*([0-5]\\d)(?:\\s*[:.]\\s*([0-5]\\d))?)?`,
       "i"
     );
     const match = normalized.match(regex);
@@ -270,7 +354,7 @@ export function extractTransactionDate(
 
   // 2. English month format: e.g. "30 Dec 2026 - 14:30" or "30 Dec 26, 14:30"
   const engRegex =
-    /(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{2,4})(?:[\s,\-–—]+([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*([0-5]\d))?)?/i;
+    /(?<!\d)(\d{1,2})\s*(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s*(\d{4}|\d{2})(?!\d)(?:[\s,\-–—]+([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)(?:\s*[:.]\s*([0-5]\d))?)?/i;
   const engMatch = normalized.match(engRegex);
   if (engMatch) {
     const day = Number.parseInt(engMatch[1], 10);
@@ -323,13 +407,20 @@ export function extractTransactionDate(
     }
   }
 
+  // 5. Day, year and time are readable but the Thai month is not ("28 5.A. 69 23:59")
+  const recovered = recoverDateWithGarbledMonth(normalized, fallbackNow);
+  if (recovered) {
+    return { transactionDate: recovered, dateDetected: true };
+  }
+
   return {
     transactionDate: fallbackNow.toISOString(),
     dateDetected: false,
   };
 }
 
-export function detectBankName(rawText: string): string | null {
+export function detectBankName(ocrText: string): string | null {
+  const rawText = normalizeOcrText(ocrText);
   const lower = rawText.toLowerCase();
   if (lower.includes("k+") || lower.includes("k-plus") || lower.includes("kasikorn") || rawText.includes("กสิกรไทย")) {
     return "K-PLUS";
@@ -356,8 +447,8 @@ export function detectBankName(rawText: string): string | null {
 }
 
 export function extractSuggestedNote(rawText: string): string | null {
-  const lines = rawText
-    .split(/\r?\n/)
+  const lines = normalizeOcrText(rawText)
+    .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
 
@@ -391,7 +482,7 @@ export async function computeSlipHash(rawText: string): Promise<string | null> {
 }
 
 export function inferCategoryFromSlip(rawText: string, note: string | null): string {
-  const combined = `${rawText} ${note ?? ""}`.toLowerCase();
+  const combined = normalizeOcrText(`${rawText} ${note ?? ""}`).toLowerCase();
   if (
     /(7-?eleven|cp\s*all|grab\s*food|lineman|line\s*man|foodpanda|starbucks|cafe\s*amazon|amazon|kfc|mcdonald|swensen|suki|shabu|coffee|cafe|กาแฟ|ข้าว|อาหาร|ก๋วยเตี๋ยว)/i.test(
       combined
@@ -439,9 +530,11 @@ const RECIPIENT_LABEL_REGEX =
 
 function cleanRecipientCandidate(raw: string): string | null {
   const cleaned = raw
-    .replace(/^[\s•·\-–—:>»→↓]+/, "")
-    .replace(/[\s•·\-–—]+$/, "")
+    .replace(/^[\s•·\-–—:>»→↓|_.,'"*~=]+/, "")
+    .replace(/[\s•·\-–—|_,'"*~=]+$/, "")
     .replace(/\s{2,}/g, " ")
+    .replace(/^(?:UDA|uon|unn|vdn)\.?\s+/i, "บจก. ")
+    .replace(/ซี[ฟผ]ี(?=\s*ออลล์)/, "ซีพี")
     .trim();
 
   if (cleaned.length < 2 || cleaned.length > 80) {
@@ -461,6 +554,10 @@ function cleanRecipientCandidate(raw: string): string | null {
     return null;
   }
   if (!/[ก-๙a-zA-Z]{2,}/.test(cleaned)) {
+    return null;
+  }
+  // Leftover specks of a logo read as "ay" or "aw"; real short names are capitals (KFC, AIS).
+  if (/^[a-zA-Z]{1,3}$/.test(cleaned) && cleaned !== cleaned.toUpperCase()) {
     return null;
   }
   return cleaned;
@@ -486,7 +583,7 @@ export function extractRecipientName(rawText: string): string | null {
     }
 
     // Or look ahead up to 3 lines below the label (skipping bank name / account lines)
-    for (let offset = 1; offset <= 3 && i + offset < lines.length; offset += 1) {
+    for (let offset = 1; offset <= 4 && i + offset < lines.length; offset += 1) {
       const nextLine = lines[i + offset];
       if (/^(?:จำนวน|ยอด|ค่าธรรมเนียม|amount|fee|รหัสอ้างอิง|ref)/i.test(nextLine)) {
         break;

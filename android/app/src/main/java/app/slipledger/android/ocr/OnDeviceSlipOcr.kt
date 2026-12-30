@@ -1,81 +1,157 @@
 package app.slipledger.android.ocr
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
+import app.slipledger.android.data.ParsedTransactionPayload
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 
+sealed class SlipReadResult {
+    data class Read(val payload: ParsedTransactionPayload) : SlipReadResult()
+
+    /** The picture opened fine but holds no amount, so it is not a slip. */
+    data object NotASlip : SlipReadResult()
+}
+
 /**
- * Memory-safe On-Device OCR Session (100% local, zero image upload).
+ * Reads slips on the phone. Pictures are never uploaded.
  *
- * Anti-leak guarantees:
- * 1. Two-pass BitmapFactory decoding with exact power-of-2 inSampleSize (never decodes 4K full bitmap into RAM).
- * 2. Every intermediate & final Bitmap is recycled in try/finally.
- * 3. Implements Closeable: native C++ TessBaseAPI (~35MB) is allocated ONLY during a scan batch
- *    and immediately released via tess.recycle() in close() so idle native heap returns to 0 MB.
+ * Each slip is cut in two at a blank row and both halves are read at the same time. The second reader
+ * is only created on phones with enough cores and memory. Both readers hold about 35 MB of native
+ * memory each, and close() gives it back, so keep a session open only while there are slips to read.
  */
 class OnDeviceSlipOcrSession private constructor(
-    private val tess: TessBaseAPI
+    private val mainReader: TessBaseAPI,
+    private val dataDir: File,
+    private val canUseSecondReader: Boolean
 ) : Closeable {
 
     private var closed = false
+    private var secondReader: TessBaseAPI? = null
+    private var secondReaderFailed = false
+    private val secondThread: ExecutorService by lazy { Executors.newSingleThreadExecutor() }
 
-    fun readTextFromUri(context: Context, uri: Uri): String? {
-        if (closed) return null
-        val preprocessed = decodeAndPreprocess(context, uri) ?: return null
-        return try {
-            tess.setImage(preprocessed)
-            val text = tess.utF8Text
-            tess.clear()
-            text?.trim()?.takeIf { it.isNotEmpty() }
-        } catch (_: Exception) {
-            null
-        } finally {
-            if (!preprocessed.isRecycled) {
-                preprocessed.recycle()
-            }
+    /**
+     * @param retryAlways set for pictures the user picked by hand. Otherwise the slower second attempt
+     * only runs when the first one found slip-like words, so ordinary photos in the folder stay cheap.
+     */
+    fun readSlip(
+        context: Context,
+        uri: Uri,
+        fallbackTimestampMs: Long,
+        retryAlways: Boolean = false
+    ): SlipReadResult {
+        val fastText = readText(context, uri, FAST)
+        SlipTextParser.parseSlipText(fastText, fallbackTimestampMs)?.let { return SlipReadResult.Read(it) }
+
+        if (retryAlways || SlipTextParser.looksLikeSlip(fastText)) {
+            val carefulText = readText(context, uri, CAREFUL)
+            SlipTextParser.parseSlipText(carefulText, fallbackTimestampMs)?.let { return SlipReadResult.Read(it) }
         }
+        return SlipReadResult.NotASlip
+    }
+
+    private fun readText(context: Context, uri: Uri, options: PrepareOptions): String {
+        if (closed) return ""
+        return try {
+            val image = prepare(context, uri, options) ?: return ""
+            val bands = SlipImagePrep.planBands(image, split = canUseSecondReader && !secondReaderFailed)
+            if (bands.size < 2) {
+                recognize(mainReader, image, bands[0])
+            } else {
+                // The second reader is created and used on its own thread
+                val lowerHalf = secondThread.submit(
+                    Callable { openSecondReader()?.let { recognize(it, image, bands[1]) } }
+                )
+                val upperText = recognize(mainReader, image, bands[0])
+                val lowerText = lowerHalf.get() ?: recognize(mainReader, image, bands[1])
+                "$upperText\n$lowerText"
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read slip: ${e.javaClass.simpleName}")
+            ""
+        }
+    }
+
+    private fun openSecondReader(): TessBaseAPI? {
+        secondReader?.let { return it }
+        if (secondReaderFailed) return null
+        val reader = createReader(dataDir)
+        if (reader == null) secondReaderFailed = true else secondReader = reader
+        return reader
+    }
+
+    private fun recognize(reader: TessBaseAPI, image: GrayImage, band: SlipBand): String {
+        val rows = band.toRow - band.fromRow
+        val pixels = image.data.copyOfRange(band.fromRow * image.width, band.toRow * image.width)
+        reader.setImage(pixels, image.width, rows, 1, image.width)
+        val text = reader.utF8Text
+        reader.clear()
+        return text.orEmpty().trim()
     }
 
     override fun close() {
-        if (!closed) {
-            closed = true
-            try {
-                tess.recycle()
-            } catch (_: Exception) {
-                // Ignore native shutdown errors
-            }
+        if (closed) return
+        closed = true
+        runCatching { mainReader.recycle() }
+        if (canUseSecondReader) {
+            secondThread.execute { secondReader?.let { runCatching { it.recycle() } } }
+            secondThread.shutdown()
         }
     }
 
+    private class PrepareOptions(val maxWidth: Int, val maxHeight: Int, val removePictures: Boolean)
+
     companion object {
-        private const val MAX_WIDTH_PX = 720
-        private const val MAX_HEIGHT_PX = 1480
+        private const val TAG = "SlipOcr"
+        private const val LANGUAGES = "tha+eng"
         private val REQUIRED_LANG_FILES = listOf("tha.traineddata", "eng.traineddata")
 
+        private val FAST = PrepareOptions(maxWidth = 720, maxHeight = 1700, removePictures = true)
+
+        /** Slower second attempt, used only when the fast pass could not find an amount. */
+        private val CAREFUL = PrepareOptions(maxWidth = 960, maxHeight = 2200, removePictures = false)
+
         fun open(context: Context): OnDeviceSlipOcrSession? {
-            val appCtx = context.applicationContext
-            val dataDir = ensureTessDataReady(appCtx) ?: return null
-            val tess = TessBaseAPI()
+            val appContext = context.applicationContext
+            val dataDir = ensureTessDataReady(appContext) ?: return null
+            val reader = createReader(dataDir) ?: return null
+            return OnDeviceSlipOcrSession(reader, dataDir, canRunTwoReaders(appContext))
+        }
+
+        private fun canRunTwoReaders(context: Context): Boolean {
+            if (Runtime.getRuntime().availableProcessors() < 4) return false
+            val manager = context.getSystemService(ActivityManager::class.java) ?: return false
+            if (manager.isLowRamDevice) return false
+            val memory = ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(memory)
+            return !memory.lowMemory
+        }
+
+        private fun createReader(dataDir: File): TessBaseAPI? {
+            val reader = TessBaseAPI()
             return try {
-                val initialized = tess.init(dataDir.absolutePath, "tha+eng")
-                if (!initialized) {
-                    tess.recycle()
-                    return null
+                if (reader.init(dataDir.absolutePath, LANGUAGES)) {
+                    reader.pageSegMode = TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
+                    reader.setVariable("user_defined_dpi", "150")
+                    reader
+                } else {
+                    reader.recycle()
+                    null
                 }
-                tess.pageSegMode = TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
-                OnDeviceSlipOcrSession(tess)
             } catch (_: Exception) {
-                try {
-                    tess.recycle()
-                } catch (_: Exception) {
-                }
+                runCatching { reader.recycle() }
                 null
             }
         }
@@ -89,148 +165,73 @@ class OnDeviceSlipOcrSession private constructor(
                 val target = File(tessDir, fileName)
                 if (target.exists() && target.length() > 100_000L) continue
 
+                // Copy under another name first, so a copy cut short is never mistaken for the real file
+                val partial = File(tessDir, "$fileName.part")
                 try {
                     context.assets.open("tessdata/$fileName").use { input ->
-                        FileOutputStream(target).use { output ->
-                            input.copyTo(output, bufferSize = 32 * 1024)
+                        FileOutputStream(partial).use { output ->
+                            input.copyTo(output, bufferSize = 64 * 1024)
                         }
                     }
+                    if (!partial.renameTo(target)) return null
                 } catch (_: Exception) {
+                    partial.delete()
                     return null
                 }
             }
             return rootDir
         }
 
-        private fun decodeAndPreprocess(context: Context, uri: Uri): Bitmap? {
-            val resolver = context.contentResolver
-
-            // Pass 1: Read image bounds only (0 pixels allocated)
-            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        private fun prepare(context: Context, uri: Uri, options: PrepareOptions): GrayImage? {
+            val bitmap = decodeScaled(context, uri, options) ?: return null
+            val width = bitmap.width
+            val height = bitmap.height
+            val pixels = IntArray(width * height)
             try {
-                resolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, boundsOpts)
-                }
-            } catch (_: Exception) {
-                return null
+                bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            } finally {
+                bitmap.recycle()
             }
-
-            val srcW = boundsOpts.outWidth
-            val srcH = boundsOpts.outHeight
-            if (srcW <= 0 || srcH <= 0) return null
-
-            var sampleSize = 1
-            while ((srcW / (sampleSize * 2)) >= MAX_WIDTH_PX && (srcH / (sampleSize * 2)) >= MAX_HEIGHT_PX) {
-                sampleSize *= 2
-            }
-            // Also guard against ultra-wide images
-            while ((srcW / sampleSize) > MAX_WIDTH_PX * 2) {
-                sampleSize *= 2
-            }
-
-            // Pass 2: Decode downsampled mutable ARGB_8888 bitmap
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-                inMutable = true
-            }
-            val decoded = try {
-                resolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, decodeOpts)
-                }
-            } catch (_: Exception) {
-                null
-            } ?: return null
-
-            val working = if (decoded.width > MAX_WIDTH_PX || decoded.height > MAX_HEIGHT_PX) {
-                val scale = min(
-                    MAX_WIDTH_PX.toFloat() / decoded.width.toFloat(),
-                    MAX_HEIGHT_PX.toFloat() / decoded.height.toFloat()
-                )
-                val targetW = max(1, (decoded.width * scale).toInt())
-                val targetH = max(1, (decoded.height * scale).toInt())
-                val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
-                if (scaled !== decoded && !decoded.isRecycled) {
-                    decoded.recycle()
-                }
-                if (scaled.isMutable) scaled else {
-                    val copy = scaled.copy(Bitmap.Config.ARGB_8888, true)
-                    scaled.recycle()
-                    copy
-                }
-            } else if (decoded.isMutable) {
-                decoded
-            } else {
-                val copy = decoded.copy(Bitmap.Config.ARGB_8888, true)
-                decoded.recycle()
-                copy
-            }
-
-            return try {
-                applyOtsuBinarizationInPlace(working)
-                working
-            } catch (_: Exception) {
-                if (!working.isRecycled) working.recycle()
-                null
-            }
+            val image = SlipImagePrep.flattenBackground(SlipImagePrep.argbToGray(pixels), width, height)
+            if (options.removePictures) SlipImagePrep.removePictures(image)
+            return image
         }
 
-        /**
-         * Fast grayscale + Otsu threshold + dark-mode slip auto-inversion in place (removes watermarks).
-         */
-        private fun applyOtsuBinarizationInPlace(bitmap: Bitmap) {
-            val w = bitmap.width
-            val h = bitmap.height
-            val total = w * h
-            val pixels = IntArray(total)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        /** Never holds the full-size photo in memory: it is decoded near the target size, then scaled. */
+        private fun decodeScaled(context: Context, uri: Uri, options: PrepareOptions): Bitmap? {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-            val hist = IntArray(256)
-            var sumLum = 0L
-            for (i in 0 until total) {
-                val c = pixels[i]
-                val r = (c ushr 16) and 0xFF
-                val g = (c ushr 8) and 0xFF
-                val b = c and 0xFF
-                val lum = ((r * 77 + g * 150 + b * 29) ushr 8).coerceIn(0, 255)
-                pixels[i] = lum
-                hist[lum]++
-                sumLum += lum
+            val scale = min(
+                1f,
+                min(
+                    options.maxWidth.toFloat() / bounds.outWidth,
+                    options.maxHeight.toFloat() / bounds.outHeight
+                )
+            )
+            val targetWidth = max(1, (bounds.outWidth * scale).toInt())
+            val targetHeight = max(1, (bounds.outHeight * scale).toInt())
+
+            var sampleSize = 1
+            while (bounds.outWidth / (sampleSize * 2) >= targetWidth &&
+                bounds.outHeight / (sampleSize * 2) >= targetHeight
+            ) {
+                sampleSize *= 2
             }
-
-            val darkBackground = (sumLum.toDouble() / total.toDouble()) < 115.0
-
-            // Compute Otsu threshold
-            var sumB = 0.0
-            var wB = 0
-            var maxVariance = -1.0
-            var threshold = 155
-            val totalSum = sumLum.toDouble()
-
-            for (t in 0..255) {
-                wB += hist[t]
-                if (wB == 0) continue
-                val wF = total - wB
-                if (wF == 0) break
-                sumB += (t * hist[t]).toDouble()
-                val mB = sumB / wB
-                val mF = (totalSum - sumB) / wF
-                val diff = mB - mF
-                val variance = wB.toDouble() * wF.toDouble() * diff * diff
-                if (variance > maxVariance) {
-                    maxVariance = variance
-                    threshold = t
-                }
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
+            val decoded = resolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOptions)
+            } ?: return null
 
-            val white = 0xFFFFFFFF.toInt()
-            val black = 0xFF000000.toInt()
-            for (i in 0 until total) {
-                val lum = pixels[i]
-                val isInk = if (darkBackground) lum >= threshold else lum < threshold
-                pixels[i] = if (isInk) black else white
-            }
-            bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+            if (decoded.width <= targetWidth && decoded.height <= targetHeight) return decoded
+            val scaled = Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true)
+            if (scaled !== decoded) decoded.recycle()
+            return scaled
         }
     }
 }

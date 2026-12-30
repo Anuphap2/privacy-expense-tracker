@@ -81,6 +81,14 @@ data class WidgetSummarySnapshot(
     val monthBalance: Double,
     val updatedAtMs: Long
 ) {
+    /** Totals from an earlier day or month count as zero on [today] ("2026-12-31"). */
+    fun asOf(today: String): WidgetSummarySnapshot {
+        val month = today.take(7)
+        val sameDay = if (todayDate == today) this else copy(todayDate = today, todayExpense = 0.0, todayIncome = 0.0)
+        if (currentMonth == month) return sameDay
+        return sameDay.copy(currentMonth = month, monthExpense = 0.0, monthIncome = 0.0, monthBalance = 0.0)
+    }
+
     fun toJson(): JSONObject = JSONObject().apply {
         if (dailyBudget != null) put("daily_budget", dailyBudget) else put("daily_budget", JSONObject.NULL)
         put("today_date", todayDate)

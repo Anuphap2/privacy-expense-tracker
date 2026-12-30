@@ -1,8 +1,9 @@
 <resources>
+    <!-- Shown while the app starts, so it matches the green header of the first screen -->
     <style name="Theme.SlipLedger" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#FFFFFF</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:windowBackground">#F4F7F4</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/app_hero</item>
+        <item name="android:navigationBarColor">@color/app_canvas</item>
+        <item name="android:windowBackground">@color/app_canvas</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

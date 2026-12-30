@@ -67,7 +67,7 @@ export function rememberRecipientCategory(
 ): boolean {
   const key = normalizeRecipientKey(noteOrRecipient);
   const cleanCat = category.trim();
-  if (!key || !cleanCat || cleanCat === "ทั่วไป") return false;
+  if (!key || !cleanCat) return false;
   const map = readMap();
   map[key] = cleanCat;
   writeMap(map);

@@ -9,6 +9,8 @@ export interface Transaction {
   slip_hash: string | null;
   transaction_date: string;
   created_at: string;
+  /** 1 when the user picked the category, 0 when it was filled in automatically. */
+  category_confirmed?: number;
 }
 
 export interface MonthlySummary {
@@ -24,6 +26,42 @@ export interface TransactionsResponse {
   transactions: Transaction[];
 }
 
+export interface DailyBudgetSnapshot {
+  daily_budget: number | null;
+  today_date: string;
+  today_expense: number;
+  today_income: number;
+  today_count: number;
+  remaining_today: number | null;
+}
+
+export interface MonthlyAnalyticsPoint {
+  month: string;
+  monthIndex: number;
+  label: string;
+  income: number;
+  expense: number;
+  balance: number;
+  count: number;
+}
+
+export interface DailyAnalyticsPoint {
+  day: number;
+  date: string;
+  income: number;
+  expense: number;
+  count: number;
+}
+
+export interface AnalyticsResponse {
+  year: number;
+  month: string;
+  yearSummary: MonthlySummary;
+  monthSummary: MonthlySummary;
+  monthly: MonthlyAnalyticsPoint[];
+  daily: DailyAnalyticsPoint[];
+}
+
 export interface CreateTransactionInput {
   amount: number;
   type: TransactionType;
@@ -31,6 +69,7 @@ export interface CreateTransactionInput {
   note?: string | null;
   slip_hash?: string | null;
   transaction_date: string;
+  category_confirmed?: boolean;
 }
 
 export interface UpdateTransactionInput {
@@ -39,6 +78,7 @@ export interface UpdateTransactionInput {
   category?: string;
   note?: string | null;
   transaction_date?: string;
+  category_confirmed?: boolean;
 }
 
 export interface ParsedSlipData {
@@ -76,6 +116,12 @@ export function getCategoriesForType(type: TransactionType): readonly string[] {
   return type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 }
 
-export function isUncategorizedExpense(tx: Pick<Transaction, "type" | "category">): boolean {
-  return tx.type === "expense" && (tx.category === "ทั่วไป" || tx.category === "อื่นๆ" || !tx.category.trim());
+/** Label and filter key for expenses still waiting for the user to pick a category. */
+export const UNCATEGORIZED_LABEL = "รอจัดหมวด";
+export const UNCATEGORIZED_FILTER = "__uncategorized__";
+
+export function isUncategorizedExpense(
+  tx: Pick<Transaction, "type" | "category" | "category_confirmed">
+): boolean {
+  return tx.type === "expense" && !tx.category_confirmed && (tx.category === "ทั่วไป" || tx.category === "อื่นๆ" || !tx.category.trim());
 }

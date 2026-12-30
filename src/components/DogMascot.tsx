@@ -2,29 +2,23 @@ interface DogMascotProps {
   mood?: "happy" | "sniffing" | "sleepy" | "proud" | "worried";
   size?: number;
   className?: string;
+  /** Draws only the dog, with paws resting on whatever edge sits below it. */
+  peeking?: boolean;
 }
 
-/**
- * Custom kawaii-minimal Shiba Inu mascot for DogSearch.
- * Crisp scalable vector with expressive moods and warm bandana + coin charm.
- */
-export function DogMascot({ mood = "happy", size = 44, className = "" }: DogMascotProps) {
+/** The DogSearch Shiba. Its mood follows what the app is doing. */
+export function DogMascot({ mood = "happy", size = 44, className = "", peeking = false }: DogMascotProps) {
   return (
     <svg
       width={size}
-      height={size}
-      viewBox="0 0 80 80"
+      height={peeking ? size * 0.78 : size}
+      viewBox={peeking ? "8 9 64 50" : "0 0 80 80"}
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
       className={className}
     >
-      {/* Cozy pastel circle backdrop */}
-      <circle cx="40" cy="40" r="37" fill="#FFF4E0" stroke="#F0CFA0" strokeWidth="2.5" />
-
-      {/* Subtle decorative paw-sparkle dot */}
-      <circle cx="65" cy="18" r="3" fill="#F5B95B" opacity="0.7" />
-      <circle cx="15" cy="22" r="2.2" fill="#86D4A6" opacity="0.85" />
+      {!peeking && <circle cx="40" cy="40" r="38" fill="#FFF0DC" />}
 
       {/* Left Ear */}
       <path
@@ -81,8 +75,8 @@ export function DogMascot({ mood = "happy", size = 44, className = "" }: DogMasc
           <circle cx="30.8" cy="39.7" r="1.2" fill="#FFFFFF" />
           <circle cx="50.5" cy="41" r="3.4" fill="#362A22" />
           <circle cx="51.8" cy="39.7" r="1.2" fill="#FFFFFF" />
-          <path d="M25.5 34.5L33 36.4" stroke="#362A22" strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M54.5 34.5L47 36.4" stroke="#362A22" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M25.5 36.6L33 34" stroke="#362A22" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M54.5 36.6L47 34" stroke="#362A22" strokeWidth="2.2" strokeLinecap="round" />
         </>
       ) : (
         <>
@@ -128,18 +122,26 @@ export function DogMascot({ mood = "happy", size = 44, className = "" }: DogMasc
         />
       )}
 
-      {/* Matcha Green Bandana Collar + Golden Coin Tag */}
-      <path
-        d="M25.5 61.2C31.5 64.5 48.5 64.5 54.5 61.2"
-        stroke="#1E7E4E"
-        strokeWidth="5.2"
-        strokeLinecap="round"
-      />
-      <circle cx="40" cy="66.2" r="4" fill="#F5B335" stroke="#362A22" strokeWidth="1.8" />
-      <circle cx="40" cy="66.2" r="1.4" fill="#FFF3C4" />
+      {peeking ? (
+        <>
+          <rect x="17" y="53" width="13" height="12" rx="6" fill="#FFF9EE" stroke="#362A22" strokeWidth="2.4" />
+          <rect x="50" y="53" width="13" height="12" rx="6" fill="#FFF9EE" stroke="#362A22" strokeWidth="2.4" />
+        </>
+      ) : (
+        <>
+          <path
+            d="M25.5 61.2C31.5 64.5 48.5 64.5 54.5 61.2"
+            stroke="#17694A"
+            strokeWidth="5.2"
+            strokeLinecap="round"
+          />
+          <circle cx="40" cy="66.2" r="4" fill="#F5B335" stroke="#362A22" strokeWidth="1.8" />
+          <circle cx="40" cy="66.2" r="1.4" fill="#FFF3C4" />
+        </>
+      )}
 
       {/* Magnifying Glass when sniffing slips */}
-      {mood === "sniffing" && (
+      {mood === "sniffing" && !peeking && (
         <g>
           <circle
             cx="59"
@@ -147,10 +149,10 @@ export function DogMascot({ mood = "happy", size = 44, className = "" }: DogMasc
             r="8.5"
             fill="#FFFFFF"
             fillOpacity="0.92"
-            stroke="#1E7E4E"
+            stroke="#17694A"
             strokeWidth="3"
           />
-          <path d="M65.2 63.2L71.5 69.5" stroke="#1E7E4E" strokeWidth="3.8" strokeLinecap="round" />
+          <path d="M65.2 63.2L71.5 69.5" stroke="#17694A" strokeWidth="3.8" strokeLinecap="round" />
           <path d="M55.5 53.8C56.8 52.4 59 52.1 60.8 53" stroke="#86D4A6" strokeWidth="2" strokeLinecap="round" />
         </g>
       )}

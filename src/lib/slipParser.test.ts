@@ -152,4 +152,43 @@ describe("Thai bank slip OCR parser", () => {
     `;
     expect(extractRecipientName(engSlip)).toBe("MR. SOMCHAI JAIDEE");
   });
+
+  it("recovers the month when OCR garbles the Thai abbreviation", () => {
+    const savedAt = new Date("2026-12-31T03:00:00.000Z");
+    const cases: Array<[string, string]> = [
+      ["28 5.A. 69 23:59 u.", "2026-12-28T16:59:00.000Z"],
+      ["9 6.A, 2569 12:03", "2026-12-09T05:03:00.000Z"],
+      ["02 S.A. 2569 - 18:05", "2026-12-02T11:05:00.000Z"],
+      ["30 ฮ.ค. 69 14:30 น.", "2026-12-30T07:30:00.000Z"],
+      ["215.ค.69, 07:12", "2026-12-21T00:12:00.000Z"],
+      ["215.A. 69, 07:12", "2026-12-21T00:12:00.000Z"],
+      ["21 5ธ.ค.69, 07:12", "2026-12-21T00:12:00.000Z"],
+      ["28 ธุ.ค. 69 23:59 น.", "2026-12-28T16:59:00.000Z"],
+      ["15 w.u. 2569 - 09:45", "2026-11-15T02:45:00.000Z"],
+      ["15 พ.ุย. 2569 - 09:45", "2026-11-15T02:45:00.000Z"],
+      ["15 ผุย, 2569 - 09:45", "2026-11-15T02:45:00.000Z"],
+      ["21ธ.ค.69 07:12", "2026-12-21T00:12:00.000Z"],
+    ];
+    for (const [text, expected] of cases) {
+      expect(extractTransactionDate(`โอนเงินสำเร็จ\n${text}\nจำนวน 85.00 บาท`, savedAt), text).toEqual({
+        transactionDate: expected,
+        dateDetected: true,
+      });
+    }
+  });
+
+  it("does not invent a date from account numbers, fees, or an unreadable month on an old slip", () => {
+    const savedAt = new Date("2026-12-31T03:00:00.000Z");
+    expect(extractTransactionDate("xxx-x-x1234-x\nค่าธรรมเนียม 0.00 บาท", savedAt).dateDetected).toBe(false);
+    expect(extractTransactionDate("10 ##z 69 14:30", savedAt).dateDetected).toBe(false);
+    expect(extractTransactionDate("30 ##z 69 14:30", savedAt).transactionDate).toBe("2026-12-30T07:30:00.000Z");
+  });
+
+  it("reads labels and names when สระอำ comes back as two characters", async () => {
+    const parsed = await parseSlipText("ไปยัง\naw\nร้าน ข้าวมันไก่ประตูนํ้า\nจํานวน: 65.00 บาท");
+    expect(parsed.recipientName).toBe("ร้าน ข้าวมันไก่ประตูน้ำ");
+    expect(parsed.amount).toBe(65);
+    expect(extractRecipientName("ไปยัง\nKFC\nจำนวน 99.00 บาท")).toBe("KFC");
+    expect(inferCategoryFromSlip("ค่านํ้าประปา", null)).toBe("บิล");
+  });
 });
