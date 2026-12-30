@@ -68,7 +68,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Wrangler deploy failed" }
 
     if (-not $SkipGitHubRelease) {
-        gh release upload android-latest "$targetApk#DogSearch-v$versionName.apk" --clobber
+        gh release upload android-latest "$targetApk#DogSearch.apk" "$jsonPath#latest.json" --clobber
     }
 } finally {
     Pop-Location

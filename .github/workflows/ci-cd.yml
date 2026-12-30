@@ -76,6 +76,18 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npm run db:migrate:remote
 
+      - name: Preserve latest Android OTA package from GitHub Releases
+        if: steps.check_token.outputs.ready == 'true'
+        run: |
+          mkdir -p public/downloads
+          curl -fsSL "https://github.com/${{ github.repository }}/releases/download/android-latest/latest.json" \
+            -o public/downloads/latest.json || rm -f public/downloads/latest.json
+          if [ -f public/downloads/latest.json ]; then
+            curl -fsSL "https://github.com/${{ github.repository }}/releases/download/android-latest/DogSearch.apk" \
+              -o public/downloads/dogsearch-latest.apk || rm -f public/downloads/dogsearch-latest.apk public/downloads/latest.json
+          fi
+          ls -lh public/downloads/ || true
+
       - name: Build and deploy Worker + Static Assets
         if: steps.check_token.outputs.ready == 'true'
         env:

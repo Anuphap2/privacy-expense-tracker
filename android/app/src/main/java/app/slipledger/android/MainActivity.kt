@@ -29,7 +29,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,12 +49,18 @@ import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -556,6 +565,7 @@ class MainActivity : ComponentActivity() {
                         shape = RoundedCornerShape(18.dp),
                         color = colors.surface,
                         contentColor = colors.ink,
+                        border = BorderStroke(1.dp, colors.hairline),
                         shadowElevation = 8.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -568,6 +578,21 @@ class MainActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = colors.accentTint,
+                                    contentColor = colors.accentInk,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.SystemUpdate,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "มีอัปเดต DogSearch v${availableUpdate.versionName}",
@@ -589,7 +614,7 @@ class MainActivity : ComponentActivity() {
                                         color = colors.muted
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 if (!uiState.isDownloadingUpdate) {
                                     TextButton(onClick = { updateBannerDismissed = true }) {
                                         Text("ภายหลัง", color = colors.muted, fontSize = 13.sp)
@@ -622,24 +647,62 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val currentToast = toastMessage
-                if (currentToast != null) {
+                AnimatedVisibility(
+                    visible = currentToast != null,
+                    enter = fadeIn(tween(150)) + slideInVertically(tween(180)) { -it / 2 },
+                    exit = fadeOut(tween(130)) + slideOutVertically(tween(150)) { -it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp, start = 16.dp, end = 16.dp)
+                ) {
+                    val msg = currentToast.orEmpty()
+                    val isErrorToast = msg.contains("ไม่สำเร็จ") || msg.contains("ไม่ได้") || msg.contains("หมดอายุ")
+                    val isSuccessToast = msg.contains("แล้ว") && !isErrorToast
+                    val toastIcon = when {
+                        isErrorToast -> Icons.Outlined.ErrorOutline
+                        isSuccessToast -> Icons.Outlined.CheckCircle
+                        else -> Icons.Outlined.Info
+                    }
+                    val toastIconTint = when {
+                        isErrorToast -> androidx.compose.ui.graphics.Color(0xFFFF9C8A)
+                        isSuccessToast -> androidx.compose.ui.graphics.Color(0xFF6FCF9F)
+                        else -> androidx.compose.ui.graphics.Color(0xFFF7BD85)
+                    }
                     Surface(
                         onClick = { toastMessage = null },
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.ink,
-                        contentColor = colors.surface,
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.toastBg,
+                        contentColor = colors.toastFg,
+                        border = BorderStroke(1.dp, colors.toastBorder),
+                        shadowElevation = 10.dp
                     ) {
-                        Text(
-                            text = currentToast,
-                            fontSize = 15.sp,
-                            lineHeight = 22.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 14.dp, top = 11.dp, end = 12.dp, bottom = 11.dp)
+                        ) {
+                            Icon(
+                                imageVector = toastIcon,
+                                contentDescription = null,
+                                tint = toastIconTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = msg,
+                                fontSize = 14.5.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.toastFg,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "ปิด",
+                                tint = colors.toastFg.copy(alpha = 0.65f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
