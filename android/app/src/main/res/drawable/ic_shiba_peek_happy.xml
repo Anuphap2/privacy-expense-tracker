@@ -1,94 +1,127 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The mascot from src/components/DogMascot.tsx with its paws on the widget's bottom edge -->
+<!-- Cute happy DogSearch Shiba peeking with signature green bandana, golden bell & glossy eyes -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="64dp"
-    android:height="50dp"
-    android:viewportWidth="64"
-    android:viewportHeight="50">
+    android:width="76dp"
+    android:height="60dp"
+    android:viewportWidth="76"
+    android:viewportHeight="60">
     <group
-        android:translateX="-8"
-        android:translateY="-9">
+        android:translateX="-2"
+        android:translateY="-3">
+        <!-- Ears -->
         <path
-            android:fillColor="#E08B35"
-            android:pathData="M20 33L16.5 14.5C16.1 12.2 18.6 10.6 20.6 12L33.5 21.5"
-            android:strokeWidth="2.6"
+            android:fillColor="#DF862F"
+            android:pathData="M20 33L16.2 14.2C15.8 11.9 18.4 10.3 20.5 11.8L33.5 21.5"
+            android:strokeWidth="2.5"
             android:strokeColor="#362A22"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
         <path
-            android:fillColor="#FFE6C2"
-            android:pathData="M21.8 29L19.8 17.8L29.2 24.4" />
+            android:fillColor="#FFE7C4"
+            android:pathData="M21.8 29L19.8 17.6L29.2 24.4" />
         <path
-            android:fillColor="#E08B35"
-            android:pathData="M60 33L63.5 14.5C63.9 12.2 61.4 10.6 59.4 12L46.5 21.5"
-            android:strokeWidth="2.6"
+            android:fillColor="#DF862F"
+            android:pathData="M60 33L63.8 14.2C64.2 11.9 61.6 10.3 59.5 11.8L46.5 21.5"
+            android:strokeWidth="2.5"
             android:strokeColor="#362A22"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
         <path
-            android:fillColor="#FFE6C2"
-            android:pathData="M58.2 29L60.2 17.8L50.8 24.4" />
+            android:fillColor="#FFE7C4"
+            android:pathData="M58.2 29L60.2 17.6L50.8 24.4" />
+        <!-- Fluffy head -->
         <path
-            android:fillColor="#EDA14A"
-            android:pathData="M15 44C15 28.5 26 21 40 21C54 21 65 28.5 65 44C65 55.5 55 63.5 40 63.5C25 63.5 15 55.5 15 44Z"
-            android:strokeWidth="2.6"
+            android:fillColor="#F2A44D"
+            android:pathData="M14.5 44C14.5 28.2 25.8 20.8 40 20.8C54.2 20.8 65.5 28.2 65.5 44C65.5 55.6 55.2 63.2 40 63.2C24.8 63.2 14.5 55.6 14.5 44Z"
+            android:strokeWidth="2.5"
             android:strokeColor="#362A22"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
+        <!-- Soft top fur highlight -->
+        <path
+            android:fillColor="#44FFF2D6"
+            android:pathData="M28 24.5C34 22.4 46 22.4 52 24.5C47 26.8 33 26.8 28 24.5Z" />
+        <!-- Cream cheek mask -->
         <path
             android:fillColor="#FFF9EE"
-            android:pathData="M17.5 46C18.8 56.5 27.8 62.2 40 62.2C52.2 62.2 61.2 56.5 62.5 46C57.5 43.2 52 42.5 48 44.5C45.5 45.8 43 42.2 40 42.2C37 42.2 34.5 45.8 32 44.5C28 42.5 22.5 43.2 17.5 46Z" />
+            android:pathData="M17.2 46C18.5 56.5 27.6 62 40 62C52.4 62 61.5 56.5 62.8 46C57.6 43.2 52 42.5 48 44.5C45.5 45.8 43 42.2 40 42.2C37 42.2 34.5 45.8 32 44.5C28 42.5 22.4 43.2 17.2 46Z" />
+        <!-- Shiba eyebrows -->
         <path
             android:fillColor="#FFF9EE"
-            android:pathData="M27 33.5A3 2.2 0 1 0 33 33.5A3 2.2 0 1 0 27 33.5Z" />
+            android:pathData="M26.8 33.4A3.1 2.2 0 1 0 33 33.4A3.1 2.2 0 1 0 26.8 33.4Z" />
         <path
             android:fillColor="#FFF9EE"
-            android:pathData="M47 33.5A3 2.2 0 1 0 53 33.5A3 2.2 0 1 0 47 33.5Z" />
+            android:pathData="M47 33.4A3.1 2.2 0 1 0 53.2 33.4A3.1 2.2 0 1 0 47 33.4Z" />
+        <!-- Shiny eyes with double catchlights -->
         <path
             android:fillColor="#362A22"
-            android:pathData="M26.1 40.5A3.4 3.4 0 1 0 32.9 40.5A3.4 3.4 0 1 0 26.1 40.5Z" />
+            android:pathData="M25.8 40.6A3.7 3.7 0 1 0 33.2 40.6A3.7 3.7 0 1 0 25.8 40.6Z" />
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M29.6 39.2A1.2 1.2 0 1 0 32 39.2A1.2 1.2 0 1 0 29.6 39.2Z" />
-        <path
-            android:fillColor="#362A22"
-            android:pathData="M47.1 40.5A3.4 3.4 0 1 0 53.9 40.5A3.4 3.4 0 1 0 47.1 40.5Z" />
+            android:pathData="M29.4 39.0A1.35 1.35 0 1 0 32.1 39.0A1.35 1.35 0 1 0 29.4 39.0Z" />
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M50.6 39.2A1.2 1.2 0 1 0 53 39.2A1.2 1.2 0 1 0 50.6 39.2Z" />
-        <path
-            android:fillColor="#B8F8A3A3"
-            android:pathData="M18.8 47.2A4 2.4 0 1 0 26.8 47.2A4 2.4 0 1 0 18.8 47.2Z" />
-        <path
-            android:fillColor="#B8F8A3A3"
-            android:pathData="M53.2 47.2A4 2.4 0 1 0 61.2 47.2A4 2.4 0 1 0 53.2 47.2Z" />
+            android:pathData="M27.3 42.2A0.65 0.65 0 1 0 28.6 42.2A0.65 0.65 0 1 0 27.3 42.2Z" />
         <path
             android:fillColor="#362A22"
-            android:pathData="M36 46.5A4 2.8 0 1 0 44 46.5A4 2.8 0 1 0 36 46.5Z" />
+            android:pathData="M46.8 40.6A3.7 3.7 0 1 0 54.2 40.6A3.7 3.7 0 1 0 46.8 40.6Z" />
         <path
-            android:pathData="M35.5 51.2C37 53.2 38.8 53 40 51.2C41.2 53 43 53.2 44.5 51.2"
+            android:fillColor="#FFFFFF"
+            android:pathData="M50.4 39.0A1.35 1.35 0 1 0 53.1 39.0A1.35 1.35 0 1 0 50.4 39.0Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M48.3 42.2A0.65 0.65 0 1 0 49.6 42.2A0.65 0.65 0 1 0 48.3 42.2Z" />
+        <!-- Rosy blushes -->
+        <path
+            android:fillColor="#CCF99D9D"
+            android:pathData="M18.4 47.2A4.3 2.6 0 1 0 27 47.2A4.3 2.6 0 1 0 18.4 47.2Z" />
+        <path
+            android:fillColor="#CCF99D9D"
+            android:pathData="M53 47.2A4.3 2.6 0 1 0 61.6 47.2A4.3 2.6 0 1 0 53 47.2Z" />
+        <!-- Nose & happy smile -->
+        <path
+            android:fillColor="#362A22"
+            android:pathData="M36 46.4A4 2.7 0 1 0 44 46.4A4 2.7 0 1 0 36 46.4Z" />
+        <path
+            android:fillColor="#66FFFFFF"
+            android:pathData="M38.2 45.2A1.2 0.7 0 1 0 40.6 45.2A1.2 0.7 0 1 0 38.2 45.2Z" />
+        <path
+            android:pathData="M35.4 51.0C37 53.2 38.8 53 40 51.0C41.2 53 43 53.2 44.6 51.0"
             android:strokeWidth="2.3"
             android:strokeColor="#362A22"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
         <path
-            android:fillColor="#F48B94"
-            android:pathData="M38.2 52.8C38.2 55.2 41.8 55.2 41.8 52.8"
+            android:fillColor="#F58592"
+            android:pathData="M38.1 52.6C38.1 55.2 41.9 55.2 41.9 52.6"
             android:strokeWidth="1.6"
             android:strokeColor="#362A22"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
+        <!-- Signature green bandana collar + golden bell -->
+        <path
+            android:fillColor="#1A7352"
+            android:pathData="M29 59.8C34 61.6 46 61.6 51 59.8L48 63.2H32Z"
+            android:strokeWidth="1.8"
+            android:strokeColor="#362A22"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFD15C"
+            android:pathData="M37.4 60.8A2.6 2.6 0 1 0 42.6 60.8A2.6 2.6 0 1 0 37.4 60.8Z"
+            android:strokeWidth="1.6"
+            android:strokeColor="#362A22" />
+        <!-- Paws on bottom edge -->
         <path
             android:fillColor="#FFF9EE"
-            android:pathData="M23 53H24A6 6 0 0 1 30 59A6 6 0 0 1 24 65H23A6 6 0 0 1 17 59A6 6 0 0 1 23 53Z"
-            android:strokeWidth="2.4"
+            android:pathData="M21 54H23A5.5 5.5 0 0 1 28.5 59.5A5.5 5.5 0 0 1 23 65H21A5.5 5.5 0 0 1 15.5 59.5A5.5 5.5 0 0 1 21 54Z"
+            android:strokeWidth="2.3"
             android:strokeColor="#362A22"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
         <path
             android:fillColor="#FFF9EE"
-            android:pathData="M56 53H57A6 6 0 0 1 63 59A6 6 0 0 1 57 65H56A6 6 0 0 1 50 59A6 6 0 0 1 56 53Z"
-            android:strokeWidth="2.4"
+            android:pathData="M57 54H59A5.5 5.5 0 0 1 64.5 59.5A5.5 5.5 0 0 1 59 65H57A5.5 5.5 0 0 1 51.5 59.5A5.5 5.5 0 0 1 57 54Z"
+            android:strokeWidth="2.3"
             android:strokeColor="#362A22"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />

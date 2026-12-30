@@ -82,7 +82,7 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             )
             views.setTextViewText(
                 R.id.widget_monthly_balance_label,
-                if (isOver) "เกินรายรับ" else "เหลือ"
+                if (isOver) "เกินรายรับ" else "คงเหลือ"
             )
             views.setTextViewText(
                 R.id.widget_monthly_balance,
@@ -90,7 +90,7 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             )
             views.setTextColor(
                 R.id.widget_monthly_balance,
-                ContextCompat.getColor(context, if (isOver) R.color.widget_expense else R.color.widget_ink)
+                ContextCompat.getColor(context, if (isOver) R.color.widget_expense else R.color.widget_balance_warm)
             )
             views.setInt(
                 R.id.widget_monthly_balance_box,

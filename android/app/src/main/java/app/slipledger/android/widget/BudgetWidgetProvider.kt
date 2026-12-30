@@ -80,15 +80,34 @@ class BudgetWidgetProvider : AppWidgetProvider() {
                 else -> {
                     label = if (isOver) "วันนี้ใช้เกินไป" else "วันนี้ใช้ได้อีก"
                     amount = WidgetUpdater.formatBaht(abs(remaining))
-                    detail = "ใช้ไป ${WidgetUpdater.formatBaht(spent)} / งบ ${WidgetUpdater.formatBaht(budget)}"
+                    detail = "ใช้ไป ${WidgetUpdater.formatBaht(spent)} · งบ ${WidgetUpdater.formatBaht(budget)}"
                 }
             }
+            views.setInt(
+                R.id.widget_budget_root,
+                "setBackgroundResource",
+                if (isOver) R.drawable.widget_hero_over_bg else R.drawable.widget_hero_bg
+            )
             views.setTextViewText(R.id.widget_budget_label, label + age)
             views.setInt(
-                R.id.widget_budget_label,
+                R.id.widget_budget_pill,
                 "setBackgroundResource",
                 if (isOver) R.drawable.widget_hero_pill_over_bg else R.drawable.widget_hero_pill_bg
             )
+            if (budget != null && budget > 0.0) {
+                val rawPct = (spent / budget * 100.0).roundToInt().coerceAtLeast(0)
+                views.setTextViewText(
+                    R.id.widget_budget_pct,
+                    if (isOver) "เกิน ${rawPct - 100}%" else "ใช้แล้ว $rawPct%"
+                )
+                views.setTextColor(
+                    R.id.widget_budget_pct,
+                    ContextCompat.getColor(context, if (isOver) R.color.widget_hero_over else R.color.widget_hero_muted)
+                )
+                views.setViewVisibility(R.id.widget_budget_pct, View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_budget_pct, View.GONE)
+            }
             views.setTextViewText(R.id.widget_budget_amount, amount)
             views.setTextColor(
                 R.id.widget_budget_amount,

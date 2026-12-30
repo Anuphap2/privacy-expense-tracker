@@ -5,68 +5,101 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_surface_bg">
 
+    <!-- Subtle botanical paw watermark on the right side -->
+    <ImageView
+        android:layout_width="116dp"
+        android:layout_height="94dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="6dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitEnd"
+        android:src="@drawable/ic_widget_paws_surface" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="vertical"
         android:paddingStart="18dp"
-        android:paddingTop="12dp"
+        android:paddingTop="13dp"
         android:paddingEnd="16dp"
-        android:paddingBottom="12dp">
+        android:paddingBottom="13dp">
 
+        <!-- Botanical emerald pill with cute paw icon -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="36dp"
+            android:layout_marginEnd="38dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/widget_monthly_label"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_month_pill_bg"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="3dp"
-                android:text="เดือนนี้ใช้ไป"
-                android:textColor="@color/widget_month_pill_fg"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="4dp">
+
+                <ImageView
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_marginEnd="5dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_widget_paw_mini_surface" />
+
+                <TextView
+                    android:id="@+id/widget_monthly_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="เดือนนี้ใช้ไป"
+                    android:textColor="@color/widget_month_pill_fg"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
+        <!-- Giant razor-sharp expense figure -->
         <TextView
             android:id="@+id/widget_monthly_expense"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="40dp"
             android:layout_marginTop="4dp"
-            android:layout_marginEnd="78dp"
-            android:autoSizeMaxTextSize="30sp"
-            android:autoSizeMinTextSize="16sp"
+            android:layout_marginEnd="84dp"
+            android:autoSizeMaxTextSize="32sp"
+            android:autoSizeMinTextSize="18sp"
             android:autoSizeTextType="uniform"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-black"
             android:gravity="center_vertical"
             android:includeFontPadding="false"
             android:maxLines="1"
             android:text="฿0"
             android:textColor="@color/widget_ink"
-            android:textSize="30sp"
+            android:textSize="32sp"
             android:textStyle="bold" />
 
+        <!-- Two tinted gradient mini stat cards -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:layout_marginEnd="76dp"
+            android:layout_marginTop="7dp"
+            android:layout_marginEnd="82dp"
             android:baselineAligned="false"
             android:orientation="horizontal">
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="7dp"
                 android:layout_weight="1"
                 android:background="@drawable/widget_stat_income_bg"
                 android:orientation="vertical"
@@ -77,25 +110,29 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:text="รับ"
+                    android:text="รายรับ"
                     android:textColor="@color/widget_muted"
-                    android:textSize="10sp" />
+                    android:textSize="10.5sp" />
 
                 <TextView
                     android:id="@+id/widget_monthly_income"
                     android:layout_width="match_parent"
-                    android:layout_height="20dp"
-                    android:autoSizeMaxTextSize="14sp"
+                    android:layout_height="21dp"
+                    android:layout_marginTop="1dp"
+                    android:autoSizeMaxTextSize="15sp"
                     android:autoSizeMinTextSize="11sp"
                     android:autoSizeTextType="uniform"
                     android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
                     android:gravity="center_vertical"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="฿0"
                     android:textColor="@color/widget_income"
-                    android:textSize="14sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -114,40 +151,46 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:text="เหลือ"
+                    android:text="คงเหลือ"
                     android:textColor="@color/widget_muted"
-                    android:textSize="10sp" />
+                    android:textSize="10.5sp" />
 
                 <TextView
                     android:id="@+id/widget_monthly_balance"
                     android:layout_width="match_parent"
-                    android:layout_height="20dp"
-                    android:autoSizeMaxTextSize="14sp"
+                    android:layout_height="21dp"
+                    android:layout_marginTop="1dp"
+                    android:autoSizeMaxTextSize="15sp"
                     android:autoSizeMinTextSize="11sp"
                     android:autoSizeTextType="uniform"
                     android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
                     android:gravity="center_vertical"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="฿0"
-                    android:textColor="@color/widget_ink"
-                    android:textSize="14sp"
+                    android:textColor="@color/widget_balance_warm"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
+    <!-- Cute Shiba mascot peeking from bottom-right corner -->
     <ImageView
         android:id="@+id/widget_monthly_mascot"
-        android:layout_width="70dp"
-        android:layout_height="55dp"
+        android:layout_width="80dp"
+        android:layout_height="63dp"
         android:layout_gravity="bottom|end"
-        android:layout_marginEnd="12dp"
+        android:layout_marginEnd="8dp"
         android:importantForAccessibility="no"
         android:scaleType="fitEnd"
         android:src="@drawable/ic_shiba_peek_happy" />
 
+    <!-- Subtle refresh circle -->
     <FrameLayout
         android:id="@+id/widget_monthly_refresh"
         android:layout_width="44dp"

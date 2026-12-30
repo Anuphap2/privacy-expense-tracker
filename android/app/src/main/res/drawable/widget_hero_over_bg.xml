@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Warm dusk pine-to-terracotta gradient when over daily budget -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:centerColor="@color/widget_hero_over_center"
+                android:endColor="@color/widget_hero_over_end"
+                android:startColor="@color/widget_hero_over_start"
+                android:type="linear" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <!-- Soft coral halo behind worried Shiba -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.88"
+                android:centerY="0.90"
+                android:endColor="#00FF8A75"
+                android:gradientRadius="130dp"
+                android:startColor="@color/widget_hero_over_glow"
+                android:type="radial" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <stroke
+                android:width="1.2dp"
+                android:color="@color/widget_hero_pill_over_stroke" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+</layer-list>

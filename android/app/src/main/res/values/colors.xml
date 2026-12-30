@@ -1,29 +1,68 @@
-<!-- Same values as the tokens in src/index.css -->
+<!-- DogSearch Brand Palette — Forest Botanical + Warm Shiba Amber -->
 <resources>
     <color name="brand_green">#17694A</color>
     <color name="app_canvas">#F3F5F4</color>
     <color name="app_hero">#114B36</color>
+
+    <!-- Daily Budget Hero Widget (Sunlit Forest Botanical) -->
     <color name="widget_hero">#114B36</color>
-    <color name="widget_hero_start">#165E43</color>
-    <color name="widget_hero_end">#0D3B2A</color>
-    <color name="widget_hero_stroke">#29FFFFFF</color>
-    <color name="widget_hero_pill">#24FFFFFF</color>
-    <color name="widget_hero_pill_over">#40FF8A75</color>
-    <color name="widget_hero_muted">#C0DBD0</color>
-    <color name="widget_hero_track">#0A3022</color>
-    <color name="widget_hero_over">#FFC2B5</color>
+    <color name="widget_hero_start">#1F7B58</color>
+    <color name="widget_hero_center">#125039</color>
+    <color name="widget_hero_end">#082B1E</color>
+    <color name="widget_hero_over_start">#2A5243</color>
+    <color name="widget_hero_over_center">#213933</color>
+    <color name="widget_hero_over_end">#461F1C</color>
+    <color name="widget_hero_sun_glow">#3844C792</color>
+    <color name="widget_hero_shiba_glow">#59F8B36A</color>
+    <color name="widget_hero_over_glow">#59FF8A75</color>
+    <color name="widget_hero_stroke">#3DFFFFFF</color>
+    <color name="widget_hero_pill_start">#2EFFFFFF</color>
+    <color name="widget_hero_pill_end">#1AFFFFFF</color>
+    <color name="widget_hero_pill_stroke">#3BFFFFFF</color>
+    <color name="widget_hero_pill_over_start">#66FF8A75</color>
+    <color name="widget_hero_pill_over_end">#44D94B3A</color>
+    <color name="widget_hero_pill_over_stroke">#66FFD2C6</color>
+    <color name="widget_hero_muted">#E0F2E9</color>
+    <color name="widget_hero_track">#66051E14</color>
+    <color name="widget_hero_track_stroke">#24FFFFFF</color>
+    <color name="widget_hero_over">#FFD3C7</color>
     <color name="widget_on_hero">#FFFFFF</color>
+    <color name="widget_hero_shadow">#40041910</color>
     <color name="widget_action">#F2994A</color>
+    <color name="widget_meter_start">#FFD28F</color>
+    <color name="widget_meter_center">#F2994A</color>
+    <color name="widget_meter_end">#DF7622</color>
+    <color name="widget_meter_over_start">#FFE1D9</color>
+    <color name="widget_meter_over_center">#FF8D78</color>
+    <color name="widget_meter_over_end">#DF4A38</color>
+
+    <!-- Monthly Summary Widget (Warm Botanical Cream Card) -->
     <color name="widget_surface">#FFFFFF</color>
-    <color name="widget_surface_stroke">#DDE5E1</color>
-    <color name="widget_month_pill_bg">#E3F1EA</color>
-    <color name="widget_month_pill_fg">#0F4D35</color>
-    <color name="widget_stat_income_bg">#E7F4ED</color>
-    <color name="widget_stat_neutral_bg">#EFF3F1</color>
-    <color name="widget_stat_over_bg">#FDEEEB</color>
-    <color name="widget_refresh_surface_bg">#EEF2F0</color>
-    <color name="widget_ink">#17211C</color>
-    <color name="widget_muted">#56635C</color>
-    <color name="widget_income">#0F6B45</color>
-    <color name="widget_expense">#A82715</color>
+    <color name="widget_surface_start">#FFFFFF</color>
+    <color name="widget_surface_center">#F8FCF9</color>
+    <color name="widget_surface_end">#ECF5F0</color>
+    <color name="widget_surface_glow">#45FAD09E</color>
+    <color name="widget_surface_stroke">#D2E2DA</color>
+    <color name="widget_month_pill_start">#E6F7EE</color>
+    <color name="widget_month_pill_end">#D3EDE0</color>
+    <color name="widget_month_pill_stroke">#BBE0CE</color>
+    <color name="widget_month_pill_fg">#0D4E35</color>
+    <color name="widget_stat_income_start">#EFFBF4</color>
+    <color name="widget_stat_income_end">#DDF3E8</color>
+    <color name="widget_stat_income_stroke">#BFE2D1</color>
+    <color name="widget_stat_neutral_start">#FFF9F0</color>
+    <color name="widget_stat_neutral_end">#FCECD7</color>
+    <color name="widget_stat_neutral_stroke">#F0D5B2</color>
+    <color name="widget_stat_over_start">#FFF2EF</color>
+    <color name="widget_stat_over_end">#FDE0DA</color>
+    <color name="widget_stat_over_stroke">#F3BCB1</color>
+    <color name="widget_refresh_surface_bg">#EBF3EE</color>
+    <color name="widget_refresh_surface_stroke">#D4E2DA</color>
+    <color name="widget_paw_on_hero">#1CFFFFFF</color>
+    <color name="widget_paw_on_surface">#1717694A</color>
+    <color name="widget_ink">#12221B</color>
+    <color name="widget_muted">#4E6057</color>
+    <color name="widget_income">#0B6B44</color>
+    <color name="widget_expense">#B3261A</color>
+    <color name="widget_balance_warm">#8C480C</color>
 </resources>

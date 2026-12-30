@@ -1,9 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <solid android:color="@color/widget_surface" />
-    <stroke
-        android:width="1dp"
-        android:color="@color/widget_surface_stroke" />
-    <corners android:radius="26dp" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Soft silky botanical cream (light) / deep velvet forest (dark) -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:centerColor="@color/widget_surface_center"
+                android:endColor="@color/widget_surface_end"
+                android:startColor="@color/widget_surface_start"
+                android:type="linear" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <!-- Soft sunlit peach glow behind the Shiba mascot -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.89"
+                android:centerY="0.90"
+                android:endColor="#00F8B878"
+                android:gradientRadius="120dp"
+                android:startColor="@color/widget_surface_glow"
+                android:type="radial" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <!-- Delicate hairline frame -->
+    <item>
+        <shape android:shape="rectangle">
+            <stroke
+                android:width="1.2dp"
+                android:color="@color/widget_surface_stroke" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+</layer-list>

@@ -1,12 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <gradient
-        android:angle="315"
-        android:startColor="@color/widget_hero_start"
-        android:endColor="@color/widget_hero_end" />
-    <stroke
-        android:width="1dp"
-        android:color="@color/widget_hero_stroke" />
-    <corners android:radius="26dp" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Base 3-stop rich botanical forest gradient -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:centerColor="@color/widget_hero_center"
+                android:endColor="@color/widget_hero_end"
+                android:startColor="@color/widget_hero_start"
+                android:type="linear" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <!-- Soft morning pine light at top-left -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.12"
+                android:centerY="0.10"
+                android:endColor="#001F7B58"
+                android:gradientRadius="160dp"
+                android:startColor="@color/widget_hero_sun_glow"
+                android:type="radial" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <!-- Warm Shiba amber aura behind the peeking mascot -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.88"
+                android:centerY="0.90"
+                android:endColor="#00F2994A"
+                android:gradientRadius="125dp"
+                android:startColor="@color/widget_hero_shiba_glow"
+                android:type="radial" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <!-- Crisp translucent glass rim -->
+    <item>
+        <shape android:shape="rectangle">
+            <stroke
+                android:width="1.2dp"
+                android:color="@color/widget_hero_stroke" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+</layer-list>

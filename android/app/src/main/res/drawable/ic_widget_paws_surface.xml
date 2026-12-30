@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="112dp"
+    android:height="92dp"
+    android:viewportWidth="112"
+    android:viewportHeight="92">
+    <group
+        android:pivotX="74"
+        android:pivotY="24"
+        android:rotation="-16">
+        <path
+            android:fillColor="@color/widget_paw_on_surface"
+            android:pathData="M74,25.5 C69.5,25.5 66,28.5 66,32.2 C66,35 68.5,36.5 71.2,36 C72.5,35.7 73.2,35.4 74,35.4 C74.8,35.4 75.5,35.7 76.8,36 C79.5,36.5 82,35 82,32.2 C82,28.5 78.5,25.5 74,25.5 Z" />
+        <path
+            android:fillColor="@color/widget_paw_on_surface"
+            android:pathData="M65.2,21.5 A2.6,3.4 0 1,0 70.4,21.5 A2.6,3.4 0 1,0 65.2,21.5 Z" />
+        <path
+            android:fillColor="@color/widget_paw_on_surface"
+            android:pathData="M71.4,18.2 A2.7,3.5 0 1,0 76.8,18.2 A2.7,3.5 0 1,0 71.4,18.2 Z" />
+        <path
+            android:fillColor="@color/widget_paw_on_surface"
+            android:pathData="M77.6,21.5 A2.6,3.4 0 1,0 82.8,21.5 A2.6,3.4 0 1,0 77.6,21.5 Z" />
+    </group>
+    <group
+        android:pivotX="30"
+        android:pivotY="56"
+        android:rotation="18">
+        <path
+            android:fillColor="@color/widget_paw_on_surface"
+            android:pathData="M30,56 C26.6,56 24,58.3 24,61 C24,63.1 25.9,64.2 27.9,63.8 C28.9,63.6 29.4,63.4 30,63.4 C30.6,63.4 31.1,63.6 32.1,63.8 C34.1,64.2 36,63.1 36,61 C36,58.3 33.4,56 30,56 Z" />
+        <path
+            android:fillColor="@color/widget_paw_on_surface"
+            android:pathData="M23.5,53 A2,2.6 0 1,0 27.5,53 A2,2.6 0 1,0 23.5,53 Z" />
+        <path
+            android:fillColor="@color/widget_paw_on_surface"
+            android:pathData="M28,50.5 A2,2.6 0 1,0 32,50.5 A2,2.6 0 1,0 28,50.5 Z" />
+        <path
+            android:fillColor="@color/widget_paw_on_surface"
+            android:pathData="M32.5,53 A2,2.6 0 1,0 36.5,53 A2,2.6 0 1,0 32.5,53 Z" />
+    </group>
+    <path
+        android:fillColor="@color/widget_paw_on_surface"
+        android:pathData="M50,24 L51.4,28.6 L56,30 L51.4,31.4 L50,36 L48.6,31.4 L44,30 L48.6,28.6 Z" />
+    <path
+        android:fillColor="@color/widget_paw_on_surface"
+        android:pathData="M98,42 L99,45 L102,46 L99,47 L98,50 L97,47 L94,46 L97,45 Z" />
+</vector>

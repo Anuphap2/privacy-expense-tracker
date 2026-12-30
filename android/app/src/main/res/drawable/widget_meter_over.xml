@@ -2,15 +2,23 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background">
         <shape android:shape="rectangle">
-            <corners android:radius="5dp" />
+            <corners android:radius="999dp" />
             <solid android:color="@color/widget_hero_track" />
+            <stroke
+                android:width="0.8dp"
+                android:color="@color/widget_hero_track_stroke" />
         </shape>
     </item>
     <item android:id="@android:id/progress">
         <clip>
             <shape android:shape="rectangle">
-                <corners android:radius="5dp" />
-                <solid android:color="@color/widget_hero_over" />
+                <corners android:radius="999dp" />
+                <gradient
+                    android:angle="0"
+                    android:centerColor="@color/widget_meter_over_center"
+                    android:endColor="@color/widget_meter_over_end"
+                    android:startColor="@color/widget_meter_over_start"
+                    android:type="linear" />
             </shape>
         </clip>
     </item>

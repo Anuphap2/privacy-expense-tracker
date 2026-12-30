@@ -1,25 +1,57 @@
 <resources>
     <color name="app_canvas">#101513</color>
     <color name="app_hero">#0F3B2B</color>
+
+    <!-- Daily Budget Hero Widget (Deep Forest Night) -->
     <color name="widget_hero">#0F3B2B</color>
-    <color name="widget_hero_start">#144F39</color>
-    <color name="widget_hero_end">#0A2A1E</color>
-    <color name="widget_hero_stroke">#26FFFFFF</color>
-    <color name="widget_hero_pill">#22FFFFFF</color>
-    <color name="widget_hero_pill_over">#44FF8A75</color>
-    <color name="widget_hero_muted">#B2D1C2</color>
-    <color name="widget_hero_track">#072117</color>
-    <color name="widget_hero_over">#FFB4A5</color>
+    <color name="widget_hero_start">#1A6147</color>
+    <color name="widget_hero_center">#0F3E2D</color>
+    <color name="widget_hero_end">#072017</color>
+    <color name="widget_hero_over_start">#214136</color>
+    <color name="widget_hero_over_center">#1B2D28</color>
+    <color name="widget_hero_over_end">#3B1917</color>
+    <color name="widget_hero_sun_glow">#2E3BB583</color>
+    <color name="widget_hero_shiba_glow">#4AF2994A</color>
+    <color name="widget_hero_over_glow">#4AFF8A75</color>
+    <color name="widget_hero_stroke">#30FFFFFF</color>
+    <color name="widget_hero_pill_start">#26FFFFFF</color>
+    <color name="widget_hero_pill_end">#14FFFFFF</color>
+    <color name="widget_hero_pill_stroke">#33FFFFFF</color>
+    <color name="widget_hero_pill_over_start">#5EFF8A75</color>
+    <color name="widget_hero_pill_over_end">#3DD14838</color>
+    <color name="widget_hero_pill_over_stroke">#5EFFCFC3</color>
+    <color name="widget_hero_muted">#D2E8DD</color>
+    <color name="widget_hero_track">#80041710</color>
+    <color name="widget_hero_track_stroke">#20FFFFFF</color>
+    <color name="widget_hero_over">#FFC5B8</color>
+
+    <!-- Monthly Summary Widget (Deep Forest Velvet Card) -->
     <color name="widget_surface">#171D1A</color>
-    <color name="widget_surface_stroke">#2B3631</color>
-    <color name="widget_month_pill_bg">#18362B</color>
-    <color name="widget_month_pill_fg">#A5E3C4</color>
-    <color name="widget_stat_income_bg">#153127</color>
-    <color name="widget_stat_neutral_bg">#222B27</color>
-    <color name="widget_stat_over_bg">#371E1A</color>
-    <color name="widget_refresh_surface_bg">#232D29</color>
-    <color name="widget_ink">#EEF3F0</color>
-    <color name="widget_muted">#A3B0A9</color>
-    <color name="widget_income">#6FCF9F</color>
-    <color name="widget_expense">#FFB0A1</color>
+    <color name="widget_surface_start">#1E2B25</color>
+    <color name="widget_surface_center">#16201C</color>
+    <color name="widget_surface_end">#101714</color>
+    <color name="widget_surface_glow">#30F2994A</color>
+    <color name="widget_surface_stroke">#2F4239</color>
+    <color name="widget_month_pill_start">#1D4737</color>
+    <color name="widget_month_pill_end">#143327</color>
+    <color name="widget_month_pill_stroke">#2D634E</color>
+    <color name="widget_month_pill_fg">#B3ECD0</color>
+    <color name="widget_stat_income_start">#183D2F</color>
+    <color name="widget_stat_income_end">#122E24</color>
+    <color name="widget_stat_income_stroke">#275A47</color>
+    <color name="widget_stat_neutral_start">#2F261C</color>
+    <color name="widget_stat_neutral_end">#241C14</color>
+    <color name="widget_stat_neutral_stroke">#53412B</color>
+    <color name="widget_stat_over_start">#3D1F1B</color>
+    <color name="widget_stat_over_end">#2E1613</color>
+    <color name="widget_stat_over_stroke">#6A332C</color>
+    <color name="widget_refresh_surface_bg">#22302A</color>
+    <color name="widget_refresh_surface_stroke">#33463E</color>
+    <color name="widget_paw_on_hero">#18FFFFFF</color>
+    <color name="widget_paw_on_surface">#187AE0AD</color>
+    <color name="widget_ink">#F2F8F5</color>
+    <color name="widget_muted">#B0C2B9</color>
+    <color name="widget_income">#7AE0AD</color>
+    <color name="widget_expense">#FFB4A5</color>
+    <color name="widget_balance_warm">#F9C489</color>
 </resources>

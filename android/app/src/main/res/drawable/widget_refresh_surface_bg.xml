@@ -2,4 +2,7 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
     <solid android:color="@color/widget_refresh_surface_bg" />
+    <stroke
+        android:width="0.8dp"
+        android:color="@color/widget_refresh_surface_stroke" />
 </shape>
