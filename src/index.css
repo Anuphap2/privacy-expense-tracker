@@ -2,69 +2,101 @@
 
 :root {
   color-scheme: light;
-  --bg-canvas: #F8F6F1;
+  --bg-canvas: #F3F6F3;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #EFECE4;
-  --bg-table-head: #F5F2EA;
-  --bg-hover: #F5F2EA;
-  --text-ink: #1C1917;
-  --text-muted: #666057;
-  --text-faint: #928B80;
-  --border-hairline: #E6E1D6;
-  --border-subtle: #EFECE4;
-  --border-strong: #CEC7B8;
-  --accent: #166534;
-  --accent-hover: #14532D;
-  --accent-tint: #ECF7EE;
-  --accent-ink: #14532D;
-  --accent-text: #166534;
-  --expense: #B91C1C;
-  --expense-tint: #FDF2F2;
-  --expense-ink: #991B1B;
-  --income: #15803D;
-  --income-tint: #ECF7EE;
-  --warn: #92400E;
-  --warn-tint: #FFFBEB;
-  --warn-border: #D97706;
-  --pill-bg: #1C1917;
+  --bg-subtle: #EAF0EA;
+  --bg-table-head: #F6F9F6;
+  --bg-hover: #F4F8F4;
+  --bg-bubble: #FFF8EC;
+  --border-bubble: #F4D9B0;
+  --text-ink: #1F2622;
+  --text-muted: #5C6B63;
+  --text-faint: #86948C;
+  --border-hairline: #DCE5DD;
+  --border-subtle: #EBF1EB;
+  --border-strong: #C2D0C4;
+  --card-shadow: 0 2px 0 #DCE5DD;
+  --accent: #1E7E4E;
+  --accent-hover: #17663E;
+  --accent-tint: #E7F6ED;
+  --accent-ink: #145A36;
+  --accent-text: #1E7E4E;
+  --brand-warm: #E58A2E;
+  --expense: #D13438;
+  --expense-tint: #FEF1F1;
+  --expense-ink: #A61D22;
+  --income: #16804A;
+  --income-tint: #E7F6ED;
+  --warn: #9A5508;
+  --warn-tint: #FFF7E6;
+  --warn-border: #E5A032;
+  --pill-bg: #1F2622;
   --pill-ink: #FFFFFF;
-  --backdrop: rgba(28, 25, 23, 0.45);
+  --backdrop: rgba(24, 32, 27, 0.42);
+
+  /* Category pastel badges (Light) */
+  --cat-food-bg: #FFF1E4;
+  --cat-food-fg: #B54F0A;
+  --cat-travel-bg: #E8F4FD;
+  --cat-travel-fg: #0369A1;
+  --cat-shop-bg: #FCEBF4;
+  --cat-shop-fg: #BE185D;
+  --cat-bill-bg: #EFEBFD;
+  --cat-bill-fg: #6D28D9;
+  --cat-general-bg: #E8F5EC;
+  --cat-general-fg: #186A3B;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #151412;
-  --bg-surface: #1F1D1A;
-  --bg-subtle: #2A2723;
-  --bg-table-head: #25221E;
-  --bg-hover: #292622;
-  --text-ink: #F5F2EB;
-  --text-muted: #ADA69A;
-  --text-faint: #7E786E;
-  --border-hairline: #332F2A;
-  --border-subtle: #292622;
-  --border-strong: #4A443D;
-  --accent: #166534;
-  --accent-hover: #15803D;
-  --accent-tint: #142B1D;
+  --bg-canvas: #121618;
+  --bg-surface: #1B2023;
+  --bg-subtle: #242B2F;
+  --bg-table-head: #20262A;
+  --bg-hover: #252C30;
+  --bg-bubble: #2A231A;
+  --border-bubble: #4F3E28;
+  --text-ink: #F2F6F3;
+  --text-muted: #9AA9A1;
+  --text-faint: #6F7E76;
+  --border-hairline: #2C3438;
+  --border-subtle: #232A2E;
+  --border-strong: #404B50;
+  --card-shadow: 0 2px 0 #0B0E10;
+  --accent: #1E7E4E;
+  --accent-hover: #23925B;
+  --accent-tint: #152D21;
   --accent-ink: #86EFAC;
   --accent-text: #4ADE80;
+  --brand-warm: #F59E0B;
   --expense: #F87171;
-  --expense-tint: #2D1617;
+  --expense-tint: #2F191C;
   --expense-ink: #FCA5A5;
   --income: #4ADE80;
-  --income-tint: #142B1D;
+  --income-tint: #152D21;
   --warn: #FCD34D;
-  --warn-tint: #2B2111;
+  --warn-tint: #2B2212;
   --warn-border: #D97706;
-  --pill-bg: #F5F2EB;
-  --pill-ink: #151412;
+  --pill-bg: #F2F6F3;
+  --pill-ink: #121618;
   --backdrop: rgba(0, 0, 0, 0.65);
+
+  /* Category pastel badges (Dark) */
+  --cat-food-bg: #322116;
+  --cat-food-fg: #FDBA74;
+  --cat-travel-bg: #152938;
+  --cat-travel-fg: #7DD3FC;
+  --cat-shop-bg: #321A2A;
+  --cat-shop-fg: #F9A8D4;
+  --cat-bill-bg: #251E38;
+  --cat-bill-fg: #C4B5FD;
+  --cat-general-bg: #162B20;
+  --cat-general-fg: #86EFAC;
 }
 
 @layer base {
   html {
-    font-family: "IBM Plex Sans Thai", "Noto Sans Thai", system-ui, -apple-system, sans-serif;
+    font-family: "Anuphan", "Noto Sans Thai", system-ui, -apple-system, sans-serif;
     background-color: var(--bg-canvas);
     color: var(--text-ink);
     caret-color: var(--accent-text);
@@ -75,10 +107,20 @@
     color: var(--text-ink);
   }
 
+  .font-brand {
+    font-family: "Nunito", "Anuphan", sans-serif;
+  }
+
   .font-mono,
   .tabular-nums {
     font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
+  }
+
+  .cozy-card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--card-shadow);
   }
 
   a[href],
@@ -101,7 +143,7 @@
   }
 
   ::selection {
-    background-color: rgba(22, 101, 52, 0.22);
+    background-color: rgba(30, 126, 78, 0.22);
     color: var(--text-ink);
   }
 }

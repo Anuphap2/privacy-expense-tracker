@@ -1,105 +1,148 @@
 interface DogMascotProps {
-  mood?: "happy" | "sniffing" | "sleepy";
+  mood?: "happy" | "sniffing" | "sleepy" | "proud";
   size?: number;
   className?: string;
 }
 
 /**
- * Custom DogSearch mascot SVG: warm shiba/corgi pup with forest-green collar.
- * Crisp vector graphics with zero emoji fallback, works cleanly on both light & dark themes.
+ * Custom kawaii-minimal Shiba Inu mascot for DogSearch.
+ * Crisp scalable vector with expressive moods and warm bandana + coin charm.
  */
-export function DogMascot({ mood = "happy", size = 36, className = "" }: DogMascotProps) {
+export function DogMascot({ mood = "happy", size = 44, className = "" }: DogMascotProps) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox="0 0 80 80"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
       className={className}
     >
-      {/* Soft circular badge background */}
-      <circle cx="32" cy="32" r="30" fill="#ECF7EE" stroke="#166534" strokeWidth="2" />
+      {/* Cozy pastel circle backdrop */}
+      <circle cx="40" cy="40" r="37" fill="#FFF4E0" stroke="#F0CFA0" strokeWidth="2.5" />
 
-      {/* Left & Right pointy pup ears */}
+      {/* Subtle decorative paw-sparkle dot */}
+      <circle cx="65" cy="18" r="3" fill="#F5B95B" opacity="0.7" />
+      <circle cx="15" cy="22" r="2.2" fill="#86D4A6" opacity="0.85" />
+
+      {/* Left Ear */}
       <path
-        d="M15 26L13 11.5C12.8 9.8 14.7 8.8 16.1 9.8L26.5 17.5"
-        fill="#D9822B"
-        stroke="#292524"
-        strokeWidth="2.2"
+        d="M20 33L16.5 14.5C16.1 12.2 18.6 10.6 20.6 12L33.5 21.5"
+        fill="#E08B35"
+        stroke="#362A22"
+        strokeWidth="2.6"
         strokeLinejoin="round"
       />
-      <path d="M16.5 22.5L15.6 13.8L22.6 18.8" fill="#FDE6C4" />
+      <path d="M21.8 29L19.8 17.8L29.2 24.4" fill="#FFE6C2" />
 
+      {/* Right Ear */}
       <path
-        d="M49 26L51 11.5C51.2 9.8 49.3 8.8 47.9 9.8L37.5 17.5"
-        fill="#D9822B"
-        stroke="#292524"
-        strokeWidth="2.2"
+        d="M60 33L63.5 14.5C63.9 12.2 61.4 10.6 59.4 12L46.5 21.5"
+        fill="#E08B35"
+        stroke="#362A22"
+        strokeWidth="2.6"
         strokeLinejoin="round"
       />
-      <path d="M47.5 22.5L48.4 13.8L41.4 18.8" fill="#FDE6C4" />
+      <path d="M58.2 29L60.2 17.8L50.8 24.4" fill="#FFE6C2" />
 
-      {/* Main head */}
-      <ellipse
-        cx="32"
-        cy="34.5"
-        rx="19"
-        ry="16.5"
-        fill="#E59842"
-        stroke="#292524"
-        strokeWidth="2.2"
-      />
-
-      {/* Cream lower cheeks & muzzle patch */}
+      {/* Fluffy Shiba Head */}
       <path
-        d="M15.5 36.5C16.5 45.5 23.2 50 32 50C40.8 50 47.5 45.5 48.5 36.5C44.5 34.5 40.5 34.2 37.5 35.8C35.8 36.7 34 34 32 34C30 34 28.2 36.7 26.5 35.8C23.5 34.2 19.5 34.5 15.5 36.5Z"
-        fill="#FFF7E6"
+        d="M15 44C15 28.5 26 21 40 21C54 21 65 28.5 65 44C65 55.5 55 63.5 40 63.5C25 63.5 15 55.5 15 44Z"
+        fill="#EDA14A"
+        stroke="#362A22"
+        strokeWidth="2.6"
       />
 
-      {/* Cute eyebrow dots */}
-      <circle cx="24" cy="26.5" r="2" fill="#FFF7E6" />
-      <circle cx="40" cy="26.5" r="2" fill="#FFF7E6" />
+      {/* Fluffy Cream Cheeks & Muzzle */}
+      <path
+        d="M17.5 46C18.8 56.5 27.8 62.2 40 62.2C52.2 62.2 61.2 56.5 62.5 46C57.5 43.2 52 42.5 48 44.5C45.5 45.8 43 42.2 40 42.2C37 42.2 34.5 45.8 32 44.5C28 42.5 22.5 43.2 17.5 46Z"
+        fill="#FFF9EE"
+      />
 
-      {/* Eyes by mood */}
+      {/* Classic Shiba cream eyebrow beans */}
+      <ellipse cx="30" cy="33.5" rx="3" ry="2.2" transform="rotate(-12 30 33.5)" fill="#FFF9EE" />
+      <ellipse cx="50" cy="33.5" rx="3" ry="2.2" transform="rotate(12 50 33.5)" fill="#FFF9EE" />
+
+      {/* Expressive Eyes */}
       {mood === "sleepy" ? (
         <>
-          <path d="M21 32.5C22.5 34.2 25.5 34.2 27 32.5" stroke="#292524" strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M37 32.5C38.5 34.2 41.5 34.2 43 32.5" stroke="#292524" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M25.5 41.5C27.5 43.8 31.5 43.8 33.5 41.5" stroke="#362A22" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M46.5 41.5C48.5 43.8 52.5 43.8 54.5 41.5" stroke="#362A22" strokeWidth="2.6" strokeLinecap="round" />
+        </>
+      ) : mood === "proud" ? (
+        <>
+          <path d="M25.5 42C27.5 39 31.5 39 33.5 42" stroke="#362A22" strokeWidth="2.7" strokeLinecap="round" />
+          <path d="M46.5 42C48.5 39 52.5 39 54.5 42" stroke="#362A22" strokeWidth="2.7" strokeLinecap="round" />
         </>
       ) : (
         <>
-          <circle cx="24" cy="32" r="2.7" fill="#292524" />
-          <circle cx="25" cy="31" r="0.9" fill="#FFFFFF" />
-          <circle cx="40" cy="32" r="2.7" fill="#292524" />
-          <circle cx="41" cy="31" r="0.9" fill="#FFFFFF" />
+          <circle cx="29.5" cy="40.5" r="3.4" fill="#362A22" />
+          <circle cx="30.8" cy="39.2" r="1.2" fill="#FFFFFF" />
+          <circle cx="50.5" cy="40.5" r="3.4" fill="#362A22" />
+          <circle cx="51.8" cy="39.2" r="1.2" fill="#FFFFFF" />
         </>
       )}
 
-      {/* Rosy cheek blushes */}
-      <ellipse cx="18.5" cy="37" rx="2.7" ry="1.6" fill="#F4A3A3" opacity="0.7" />
-      <ellipse cx="45.5" cy="37" rx="2.7" ry="1.6" fill="#F4A3A3" opacity="0.7" />
+      {/* Rosy Cheek Blushes */}
+      <ellipse cx="22.8" cy="47.2" rx="4" ry="2.4" fill="#F8A3A3" opacity="0.72" />
+      <ellipse cx="57.2" cy="47.2" rx="4" ry="2.4" fill="#F8A3A3" opacity="0.72" />
 
-      {/* Nose & happy smile */}
-      <ellipse cx="32" cy="37.2" rx="3.2" ry="2.2" fill="#292524" />
+      {/* Cute Button Nose */}
+      <ellipse cx="40" cy="46.5" rx="4" ry="2.8" fill="#362A22" />
+      <ellipse cx="38.8" cy="45.6" rx="1.2" ry="0.7" fill="#FFFFFF" opacity="0.55" />
+
+      {/* Happy Mouth + tiny pink tongue when proud/happy */}
+      {mood === "happy" || mood === "proud" ? (
+        <>
+          <path
+            d="M35.5 51.2C37 53.2 38.8 53 40 51.2C41.2 53 43 53.2 44.5 51.2"
+            stroke="#362A22"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M38.2 52.8C38.2 55.2 41.8 55.2 41.8 52.8"
+            fill="#F48B94"
+            stroke="#362A22"
+            strokeWidth="1.6"
+          />
+        </>
+      ) : (
+        <path
+          d="M36 51.5C37.4 53 39 52.8 40 51.4C41 52.8 42.6 53 44 51.5"
+          stroke="#362A22"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+
+      {/* Matcha Green Bandana Collar + Golden Coin Tag */}
       <path
-        d="M28.2 41.2C29.4 42.8 31 42.6 32 41.2C33 42.6 34.6 42.8 35.8 41.2"
-        stroke="#292524"
-        strokeWidth="2"
+        d="M25.5 61.2C31.5 64.5 48.5 64.5 54.5 61.2"
+        stroke="#1E7E4E"
+        strokeWidth="5.2"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
+      <circle cx="40" cy="66.2" r="4" fill="#F5B335" stroke="#362A22" strokeWidth="1.8" />
+      <circle cx="40" cy="66.2" r="1.4" fill="#FFF3C4" />
 
-      {/* Forest green collar & gold coin tag */}
-      <path d="M21 49.5C25.5 52 38.5 52 43 49.5" stroke="#166534" strokeWidth="4.2" strokeLinecap="round" />
-      <circle cx="32" cy="53.5" r="3" fill="#F59E0B" stroke="#292524" strokeWidth="1.4" />
-
-      {/* Magnifying glass overlay when sniffing/searching */}
+      {/* Magnifying Glass when sniffing slips */}
       {mood === "sniffing" && (
         <g>
-          <circle cx="47.5" cy="46.5" r="6.5" fill="#FFFFFF" fillOpacity="0.9" stroke="#166534" strokeWidth="2.4" />
-          <path d="M52.3 51.3L57 56" stroke="#166534" strokeWidth="3" strokeLinecap="round" />
+          <circle
+            cx="59"
+            cy="57"
+            r="8.5"
+            fill="#FFFFFF"
+            fillOpacity="0.92"
+            stroke="#1E7E4E"
+            strokeWidth="3"
+          />
+          <path d="M65.2 63.2L71.5 69.5" stroke="#1E7E4E" strokeWidth="3.8" strokeLinecap="round" />
+          <path d="M55.5 53.8C56.8 52.4 59 52.1 60.8 53" stroke="#86D4A6" strokeWidth="2" strokeLinecap="round" />
         </g>
       )}
     </svg>

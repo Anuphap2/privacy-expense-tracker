@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FolderSync, Moon, Plus, Sun } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderSync, Moon, Sun } from "lucide-react";
 import {
   ApiError,
   createTransaction,
@@ -491,22 +491,69 @@ export function App() {
     }
   }
 
+  const mascotMood = ocrProcessing
+    ? "sniffing"
+    : summary.count === 0
+      ? "happy"
+      : summary.balance >= 0 && summary.income > 0
+        ? "proud"
+        : "happy";
+
+  const companionSpeech = ocrProcessing
+    ? "กำลังดมกลิ่นหาตัวเลขในสลิปให้อยู่นะ..."
+    : summary.count === 0
+      ? "เดือนนี้ยังว่างอยู่เลย ส่งสลิปมาให้น้องหมาช่วยจดได้เลย"
+      : summary.balance > 0 && summary.income > 0
+        ? `เดือนนี้เหลือเก็บ ${formatBaht(summary.balance)} เก่งมากเลย!`
+        : summary.balance < 0 && summary.income > 0
+          ? `เดือนนี้ใช้เกินรายรับอยู่ ${formatBaht(Math.abs(summary.balance))} นะ`
+          : `เดือนนี้จดไปแล้ว ${summary.count} รายการ ยอดจ่ายรวม ${formatBaht(summary.expense)}`;
+
+  const totalFlow = summary.income + summary.expense;
+  const expenseRatio =
+    totalFlow > 0 ? Math.min(100, Math.round((summary.expense / totalFlow) * 100)) : 0;
+
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-ink)] transition-colors">
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-2 px-4">
-          <div className="flex items-center gap-2">
-            <DogMascot mood={ocrProcessing ? "sniffing" : "happy"} size={34} />
-            <h1 className="text-base font-bold tracking-tight text-[var(--text-ink)]">DogSearch</h1>
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-2 px-4 sm:px-6">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <DogMascot mood={ocrProcessing ? "sniffing" : "happy"} size={38} />
+            <h1 className="font-brand text-lg font-extrabold tracking-tight text-[var(--text-ink)]">
+              DogSearch
+            </h1>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          {/* Month switcher pill integrated in Desktop header */}
+          <div className="hidden items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-1 md:flex">
+            <button
+              type="button"
+              onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
+              aria-label="เดือนก่อนหน้า"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)]"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <span className="min-w-[136px] text-center text-sm font-bold text-[var(--text-ink)]">
+              {formatMonthLabel(month)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
+              aria-label="เดือนถัดไป"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)]"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === "dark" ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}
               title={theme === "dark" ? "ธีมสว่าง" : "ธีมมืด"}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4" aria-hidden="true" />
@@ -518,7 +565,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setFoldersOpen(true)}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)] sm:px-3"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs font-semibold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
             >
               <FolderSync className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
               <span>โฟลเดอร์</span>
@@ -529,87 +576,107 @@ export function App() {
                 />
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={() => setQuickEntryOpen(true)}
-              className="inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[var(--pill-bg)] px-2.5 text-xs font-semibold text-[var(--pill-ink)] transition-opacity hover:opacity-90 sm:px-3"
-            >
-              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>จดเอง</span>
-            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-5 pb-20">
-        {/* Month bar + clean 3-metric summary */}
-        <section
-          aria-label="สรุปยอดเดือนนี้"
-          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-        >
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2 py-1.5">
-            <button
-              type="button"
-              onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
-              aria-label="เดือนก่อนหน้า"
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
-            >
-              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-            </button>
-
-            <span className="text-sm font-semibold text-[var(--text-ink)]">
-              {formatMonthLabel(month)}
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
-              aria-label="เดือนถัดไป"
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
-            >
-              <ChevronRight className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)]">
-            <div className="px-3 py-3.5 sm:px-5 sm:py-4">
-              <p className="text-xs text-[var(--text-muted)]">จ่ายไป</p>
-              <p className="mt-1 font-mono text-base font-bold text-[var(--expense)] sm:text-xl">
-                {formatBaht(summary.expense)}
-              </p>
-            </div>
-            <div className="px-3 py-3.5 sm:px-5 sm:py-4">
-              <p className="text-xs text-[var(--text-muted)]">รายรับ</p>
-              <p className="mt-1 font-mono text-base font-bold text-[var(--income)] sm:text-xl">
-                {formatBaht(summary.income)}
-              </p>
-            </div>
-            <div className="px-3 py-3.5 sm:px-5 sm:py-4">
-              <p className="text-xs text-[var(--text-muted)]">คงเหลือ</p>
-              <p
-                className={`mt-1 font-mono text-base font-bold sm:text-xl ${
-                  summary.balance < 0 ? "text-[var(--expense)]" : "text-[var(--text-ink)]"
-                }`}
+      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 pb-20 sm:px-6 sm:py-6">
+        {/* Cozy 2-column Hero: Shiba Companion + Summary (Left) | Quick Slip Dropzone (Right) */}
+        <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+          <section
+            aria-label="สรุปยอดเดือนนี้"
+            className="cozy-card flex flex-col justify-between gap-4 rounded-2xl p-5"
+          >
+            {/* Mobile-only compact Month Switcher */}
+            <div className="flex items-center justify-between rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-1 md:hidden">
+              <button
+                type="button"
+                onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
+                aria-label="เดือนก่อนหน้า"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)]"
               >
-                {summary.balance < 0
-                  ? `-${formatBaht(Math.abs(summary.balance))}`
-                  : formatBaht(summary.balance)}
-              </p>
+                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <span className="text-sm font-bold text-[var(--text-ink)]">
+                {formatMonthLabel(month)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
+                aria-label="เดือนถัดไป"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)]"
+              >
+                <ChevronRight className="h-5 w-5" aria-hidden="true" />
+              </button>
             </div>
-          </div>
-        </section>
 
-        {/* Primary 1-tap Slip Action */}
-        <SlipDropzone
-          isProcessing={ocrProcessing}
-          progressPercent={ocrPercent}
-          progressStage={ocrStage}
-          batchStatusText={batchStatusText}
-          canCancel={ocrProcessing && batchStatusText !== null}
-          onCancel={handleCancelOcr}
-          onFilesSelected={handleFilesSelected}
-        />
+            {/* Shiba Companion Greeting Bubble */}
+            <div className="flex items-center gap-3.5">
+              <DogMascot mood={mascotMood} size={64} className="shrink-0" />
+              <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-[var(--border-bubble)] bg-[var(--bg-bubble)] px-3.5 py-2.5">
+                <p className="text-xs font-bold text-[var(--brand-warm)]">น้องหมา DogSearch</p>
+                <p className="mt-0.5 text-sm leading-snug font-medium text-[var(--text-ink)]">
+                  {companionSpeech}
+                </p>
+              </div>
+            </div>
+
+            {/* 3 Pastel Summary Tiles */}
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-xl bg-[var(--expense-tint)] px-3 py-3 sm:px-4">
+                <p className="text-xs font-semibold text-[var(--expense-ink)]">จ่ายไป</p>
+                <p className="mt-1 truncate font-mono text-sm font-bold text-[var(--expense)] sm:text-lg">
+                  {formatBaht(summary.expense)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[var(--income-tint)] px-3 py-3 sm:px-4">
+                <p className="text-xs font-semibold text-[var(--accent-ink)]">รายรับ</p>
+                <p className="mt-1 truncate font-mono text-sm font-bold text-[var(--income)] sm:text-lg">
+                  {formatBaht(summary.income)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[var(--bg-subtle)] px-3 py-3 sm:px-4">
+                <p className="text-xs font-semibold text-[var(--text-muted)]">คงเหลือ</p>
+                <p
+                  className={`mt-1 truncate font-mono text-sm font-bold sm:text-lg ${
+                    summary.balance < 0 ? "text-[var(--expense)]" : "text-[var(--text-ink)]"
+                  }`}
+                >
+                  {summary.balance < 0
+                    ? `-${formatBaht(Math.abs(summary.balance))}`
+                    : formatBaht(summary.balance)}
+                </p>
+              </div>
+            </div>
+
+            {/* Visual Spending vs Income Balance Bar */}
+            {totalFlow > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--income-tint)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--expense)] transition-[width] duration-300"
+                    style={{ width: `${expenseRatio}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)]">
+                  <span>สัดส่วนรายจ่าย {expenseRatio}%</span>
+                  <span>รายรับ {100 - expenseRatio}%</span>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <SlipDropzone
+            isProcessing={ocrProcessing}
+            progressPercent={ocrPercent}
+            progressStage={ocrStage}
+            batchStatusText={batchStatusText}
+            canCancel={ocrProcessing && batchStatusText !== null}
+            onCancel={handleCancelOcr}
+            onFilesSelected={handleFilesSelected}
+            onOpenManualEntry={() => setQuickEntryOpen(true)}
+          />
+        </div>
 
         {/* Verification Form appears ONLY when a slip needs manual input */}
         {activeSlip && (
@@ -624,7 +691,7 @@ export function App() {
           />
         )}
 
-        {/* Sharp 7-day / Paginated Sortable Data Table */}
+        {/* Scannable 7-day / Paginated Sortable Data Table */}
         <TransactionTable
           month={month}
           transactions={transactions}
