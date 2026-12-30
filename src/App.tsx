@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FolderSync, LogOut, Moon, Sun } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  FolderSync,
+  ImagePlus,
+  Loader2,
+  LogOut,
+  Moon,
+  Plus,
+  Settings,
+  Sun,
+} from "lucide-react";
 import {
   ApiError,
   createTransaction,
@@ -9,6 +20,7 @@ import {
   logoutSession,
   updateTransaction,
 } from "./lib/api";
+import { lookupRememberedCategory } from "./lib/categoryMemory";
 import {
   formatBaht,
   formatMonthLabel,
@@ -20,21 +32,23 @@ import { isSupportedSlipImage, normalizeImageFile } from "./lib/folderWatcher";
 import { buildAutoTransactionNote, inferCategoryFromSlip } from "./lib/slipParser";
 import { openParallelOcrPool, prewarmSlipOcr } from "./lib/slipReader";
 import { applyTheme, loadInitialTheme, type ThemeMode } from "./lib/theme";
-import type {
-  CreateTransactionInput,
-  MonthlySummary,
-  Transaction,
-  UpdateTransactionInput,
+import {
+  isUncategorizedExpense,
+  type CreateTransactionInput,
+  type MonthlySummary,
+  type Transaction,
+  type UpdateTransactionInput,
 } from "./types";
-import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
+import { BalanceHero } from "./components/BalanceHero";
+import { CategoryBreakdown } from "./components/CategoryBreakdown";
 import { DogMascot } from "./components/DogMascot";
-import { EditTransactionModal } from "./components/EditTransactionModal";
 import { FolderWatcherPanel } from "./components/FolderWatcherPanel";
 import { LoginScreen } from "./components/LoginScreen";
+import { QuickCategorizeModal } from "./components/QuickCategorizeModal";
 import { QuickEntryModal } from "./components/QuickEntryModal";
-import { SlipDropzone } from "./components/SlipDropzone";
 import { ToastContainer, type ToastItem, type ToastVariant } from "./components/ToastContainer";
-import { TransactionTable } from "./components/TransactionTable";
+import { TransactionDetailModal } from "./components/TransactionDetailModal";
+import { TransactionList } from "./components/TransactionList";
 import { VerificationForm, type QueuedSlipItem } from "./components/VerificationForm";
 
 const AUTO_SAVE_STORAGE_KEY = "slipledger-auto-save-v1";
@@ -67,6 +81,7 @@ export function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loadingTx, setLoadingTx] = useState(false);
   const [txError, setTxError] = useState<string | null>(null);
+  const [activeCategoryFilter, setActiveCategoryFilter] = useState<string | null>(null);
 
   const [slipQueue, setSlipQueue] = useState<QueuedSlipItem[]>([]);
   const [autoSave, setAutoSave] = useState<boolean>(() => loadInitialAutoSave());
@@ -76,21 +91,29 @@ export function App() {
   const [batchStatusText, setBatchStatusText] = useState<string | null>(null);
   const [submittingForm, setSubmittingForm] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
+  const [isDraggingPage, setIsDraggingPage] = useState(false);
 
   const [quickEntryOpen, setQuickEntryOpen] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
+  const [quickCategorizeOpen, setQuickCategorizeOpen] = useState(false);
   const [activeFolderCount, setActiveFolderCount] = useState(0);
 
-  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
-  const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deletingTx, setDeletingTx] = useState(false);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastTimerRef = useRef<number | null>(null);
   const slipQueueRef = useRef<QueuedSlipItem[]>([]);
   slipQueueRef.current = slipQueue;
   const ocrCancelRef = useRef(false);
+  const slipInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
+
+  const uncategorizedItems = useMemo(
+    () => transactions.filter((tx) => isUncategorizedExpense(tx)),
+    [transactions]
+  );
 
   const handleCancelOcr = useCallback(() => {
     ocrCancelRef.current = true;
@@ -174,6 +197,7 @@ export function App() {
 
   useEffect(() => {
     if (authState !== "authenticated") return;
+    setActiveCategoryFilter(null);
     void loadMonthData(month);
   }, [authState, month, loadMonthData]);
 
@@ -256,15 +280,18 @@ export function App() {
             if (images.length === 1) {
               setOcrStage("กำลังบันทึก...");
             }
-            const category = inferCategoryFromSlip(
-              parsed.rawText,
-              parsed.recipientName ?? parsed.suggestedNote
-            );
             const autoNote = buildAutoTransactionNote(
               parsed.recipientName,
               parsed.suggestedNote,
               parsed.bankName
             );
+            // Recall user's remembered category for this recipient first before keyword inference
+            const category =
+              lookupRememberedCategory(autoNote) ??
+              inferCategoryFromSlip(
+                parsed.rawText,
+                parsed.recipientName ?? parsed.suggestedNote
+              );
 
             try {
               const created = await createTransaction({
@@ -349,7 +376,9 @@ export function App() {
           }
         };
 
-        await Promise.all(Array.from({ length: pool.concurrency }, (_, slot) => runWorkerSlot(slot)));
+        await Promise.all(
+          Array.from({ length: pool.concurrency }, (_, slot) => runWorkerSlot(slot))
+        );
 
         if (savedCount > 0) {
           if (latestSavedMonth && latestSavedMonth !== month) {
@@ -419,10 +448,19 @@ export function App() {
     });
   }, [authState, handleFilesSelected]);
 
-  // Global Ctrl+V clipboard paste listener for slip images
+  // Global Ctrl+V clipboard paste listener
   useEffect(() => {
     const handlePaste = (event: ClipboardEvent) => {
-      if (editingTx || deletingTx || quickEntryOpen || foldersOpen || ocrProcessing) return;
+      if (
+        authState !== "authenticated" ||
+        selectedTx ||
+        quickEntryOpen ||
+        foldersOpen ||
+        quickCategorizeOpen ||
+        ocrProcessing
+      ) {
+        return;
+      }
       const items = event.clipboardData?.items;
       if (!items) return;
 
@@ -448,7 +486,15 @@ export function App() {
 
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [editingTx, deletingTx, quickEntryOpen, foldersOpen, ocrProcessing, handleFilesSelected]);
+  }, [
+    authState,
+    selectedTx,
+    quickEntryOpen,
+    foldersOpen,
+    quickCategorizeOpen,
+    ocrProcessing,
+    handleFilesSelected,
+  ]);
 
   const activeSlip = slipQueue[0] ?? null;
 
@@ -498,6 +544,10 @@ export function App() {
       }
       return true;
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthState("unauthenticated");
+        return false;
+      }
       if (err instanceof ApiError && err.status === 409) {
         setDuplicateWarning("สลิปนี้เคยบันทึกไปแล้ว");
         pushToast("warning", "สลิปนี้เคยบันทึกไปแล้ว");
@@ -514,27 +564,84 @@ export function App() {
     setSavingEdit(true);
     try {
       await updateTransaction(id, input);
-      setEditingTx(null);
+      setSelectedTx(null);
       pushToast("success", "บันทึกการแก้ไขแล้ว");
       await loadMonthData(month);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthState("unauthenticated");
+        return;
+      }
       pushToast("error", "แก้ไขไม่สำเร็จ", err instanceof Error ? err.message : undefined);
     } finally {
       setSavingEdit(false);
     }
   }
 
-  async function handleConfirmDelete(id: string) {
-    setConfirmingDelete(true);
+  async function handleDeleteTransaction(id: string) {
+    setDeletingTx(true);
     try {
       await deleteTransaction(id);
-      setDeletingTx(null);
+      setSelectedTx(null);
       pushToast("success", "ลบรายการแล้ว");
       await loadMonthData(month);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthState("unauthenticated");
+        return;
+      }
       pushToast("error", "ลบไม่สำเร็จ", err instanceof Error ? err.message : undefined);
     } finally {
-      setConfirmingDelete(false);
+      setDeletingTx(false);
+    }
+  }
+
+  async function handleQuickAssignCategory(txIds: string[], category: string) {
+    try {
+      await Promise.all(txIds.map((id) => updateTransaction(id, { category })));
+      pushToast(
+        "success",
+        txIds.length > 1
+          ? `จัดเป็น "${category}" แล้ว ${txIds.length} รายการ`
+          : `จัดเป็น "${category}" แล้ว`
+      );
+      await loadMonthData(month);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAuthState("unauthenticated");
+        return;
+      }
+      pushToast("error", "จัดหมวดไม่สำเร็จ", err instanceof Error ? err.message : undefined);
+    }
+  }
+
+  function handlePageDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (ocrProcessing) return;
+    if (Array.from(event.dataTransfer.types).includes("Files")) {
+      event.preventDefault();
+      dragDepthRef.current += 1;
+      setIsDraggingPage(true);
+    }
+  }
+
+  function handlePageDragLeave(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingPage(false);
+    }
+  }
+
+  function handlePageDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingPage(false);
+    if (ocrProcessing) return;
+    const files = Array.from(event.dataTransfer.files)
+      .filter((f) => isSupportedSlipImage(f))
+      .map((f) => normalizeImageFile(f));
+    if (files.length > 0) {
+      void handleFilesSelected(files);
     }
   }
 
@@ -560,69 +667,158 @@ export function App() {
     );
   }
 
-  const mascotMood = ocrProcessing
-    ? "sniffing"
-    : summary.count === 0
-      ? "happy"
-      : summary.balance >= 0 && summary.income > 0
-        ? "proud"
-        : "happy";
+  const ocrProgressBanner = ocrProcessing ? (
+    <div
+      className="cozy-card rounded-2xl px-4 py-3.5"
+      aria-live="polite"
+    >
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="inline-flex min-w-0 items-center gap-2 font-semibold text-[var(--text-ink)]">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--accent-text)]" aria-hidden="true" />
+          <span className="truncate">
+            {batchStatusText ? `${batchStatusText} (${ocrStage})` : ocrStage}
+          </span>
+        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="tabular-nums text-xs font-bold text-[var(--accent-text)]">
+            {ocrPercent}%
+          </span>
+          {batchStatusText && (
+            <button
+              type="button"
+              onClick={handleCancelOcr}
+              className="inline-flex h-11 items-center rounded-xl border border-[var(--expense-over)]/40 bg-[var(--expense-tint)] px-3 text-xs font-bold text-[var(--expense-ink)]"
+            >
+              หยุด
+            </button>
+          )}
+        </div>
+      </div>
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={ocrPercent}
+        aria-label="ความคืบหน้าการอ่านสลิป"
+        className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[var(--bar-track)]"
+      >
+        <div
+          className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-150"
+          style={{ width: `${Math.max(8, Math.min(100, ocrPercent))}%` }}
+        />
+      </div>
+    </div>
+  ) : null;
 
-  const companionSpeech = ocrProcessing
-    ? "กำลังดมกลิ่นหาตัวเลขในสลิปให้อยู่นะ..."
-    : summary.count === 0
-      ? "เดือนนี้ยังว่างอยู่เลย ส่งสลิปมาให้น้องหมาช่วยจดได้เลย"
-      : summary.balance > 0 && summary.income > 0
-        ? `เดือนนี้เหลือเก็บ ${formatBaht(summary.balance)} เก่งมากเลย!`
-        : summary.balance < 0 && summary.income > 0
-          ? `เดือนนี้ใช้เกินรายรับอยู่ ${formatBaht(Math.abs(summary.balance))} นะ`
-          : `เดือนนี้จดไปแล้ว ${summary.count} รายการ ยอดจ่ายรวม ${formatBaht(summary.expense)}`;
-
-  const totalFlow = summary.income + summary.expense;
-  const expenseRatio =
-    totalFlow > 0 ? Math.min(100, Math.round((summary.expense / totalFlow) * 100)) : 0;
+  const uncategorizedBanner =
+    uncategorizedItems.length > 0 ? (
+      <button
+        type="button"
+        onClick={() => setQuickCategorizeOpen(true)}
+        className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--warn-border)] bg-[var(--warn-tint)] px-3.5 py-2.5 text-left text-[var(--warn)] transition-opacity hover:opacity-90"
+      >
+        <span className="flex items-center gap-2 text-xs font-bold">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warn)]" aria-hidden="true" />
+          รอจัดหมวด {uncategorizedItems.length} รายการ (แตะจัดหมวดไว)
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+      </button>
+    ) : null;
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-ink)] transition-colors">
+    <div
+      onDragEnter={handlePageDragEnter}
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer.types).includes("Files")) {
+          e.preventDefault();
+        }
+      }}
+      onDragLeave={handlePageDragLeave}
+      onDrop={handlePageDrop}
+      className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-ink)] transition-colors"
+    >
+      {/* Hidden shared file picker triggered by both Mobile bottom bar & Desktop sidebar */}
+      <input
+        ref={slipInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        disabled={ocrProcessing}
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? [])
+            .filter((file) => isSupportedSlipImage(file))
+            .map((file) => normalizeImageFile(file));
+          if (files.length > 0) {
+            void handleFilesSelected(files);
+          }
+          event.target.value = "";
+        }}
+        className="sr-only"
+        id="slip-file-input"
+      />
+
+      {/* Full-page Drag & Drop overlay (replaces bulky dashed box) */}
+      {isDraggingPage && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-6">
+          <div className="cozy-card flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed border-[var(--accent-text)] px-8 py-8 text-center">
+            <DogMascot mood="sniffing" size={76} />
+            <p className="text-base font-bold text-[var(--text-ink)]">
+              ปล่อยรูปสลิปตรงนี้ได้เลย!
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">
+              น้องหมาจะอ่านบนเครื่องแล้วบันทึกให้อัตโนมัติ
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Responsive Header: Compact Month + Settings on Mobile; Full Brand + Month + Controls on Desktop */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-2 px-4 sm:px-6">
-          <div className="flex shrink-0 items-center gap-2.5">
-            <DogMascot mood={ocrProcessing ? "sniffing" : "happy"} size={38} />
-            <h1 className="font-brand text-lg font-extrabold tracking-tight text-[var(--text-ink)]">
-              DogSearch
-            </h1>
+          {/* Left: Brand on Desktop, Month Switcher on Mobile */}
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-2.5 lg:flex">
+              <DogMascot mood={ocrProcessing ? "sniffing" : "happy"} size={36} />
+              <h1 className="font-brand text-lg font-extrabold tracking-tight text-[var(--text-ink)]">
+                DogSearch
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 lg:ml-3">
+              <button
+                type="button"
+                onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
+                aria-label="เดือนก่อนหน้า"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)] lg:h-9 lg:w-9"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <span className="px-1.5 text-sm font-bold text-[var(--text-ink)]">
+                {formatMonthLabel(month)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
+                aria-label="เดือนถัดไป"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)] lg:h-9 lg:w-9"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
-          {/* Month switcher pill integrated in Desktop header */}
-          <div className="hidden items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-1 md:flex">
-            <button
-              type="button"
-              onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
-              aria-label="เดือนก่อนหน้า"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)]"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <span className="min-w-[136px] text-center text-sm font-bold text-[var(--text-ink)]">
-              {formatMonthLabel(month)}
-            </span>
-            <button
-              type="button"
-              onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
-              aria-label="เดือนถัดไป"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)]"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
+          {/* Right: Single Settings button on Mobile; Hint + Theme + Folder + Logout on Desktop */}
           <div className="flex shrink-0 items-center gap-2">
+            <span className="hidden text-xs text-[var(--text-muted)] xl:inline">
+              ลากสลิปวางได้ทั้งหน้า หรือกด Ctrl+V
+            </span>
+
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === "dark" ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}
               title={theme === "dark" ? "ธีมสว่าง" : "ธีมมืด"}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
+              className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)] lg:flex"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4" aria-hidden="true" />
@@ -634,10 +830,12 @@ export function App() {
             <button
               type="button"
               onClick={() => setFoldersOpen(true)}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs font-semibold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs font-semibold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
             >
-              <FolderSync className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-              <span>โฟลเดอร์</span>
+              <Settings className="h-4 w-4 shrink-0 text-[var(--text-muted)] lg:hidden" aria-hidden="true" />
+              <FolderSync className="hidden h-4 w-4 shrink-0 text-[var(--text-muted)] lg:block" aria-hidden="true" />
+              <span className="lg:hidden">ตั้งค่า</span>
+              <span className="hidden lg:inline">โฟลเดอร์</span>
               {activeFolderCount > 0 && (
                 <span
                   aria-label={`กำลังเฝ้าดู ${activeFolderCount} โฟลเดอร์`}
@@ -651,7 +849,7 @@ export function App() {
               onClick={() => void handleLogout()}
               aria-label="ออกจากระบบ"
               title="ออกจากระบบ"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] transition-colors hover:bg-[var(--expense-tint)] hover:text-[var(--expense-ink)]"
+              className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] transition-colors hover:bg-[var(--expense-tint)] hover:text-[var(--expense-ink)] lg:flex"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -659,129 +857,100 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 pb-20 sm:px-6 sm:py-6">
-        {/* Cozy 2-column Hero: Shiba Companion + Summary (Left) | Quick Slip Dropzone (Right) */}
-        <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
-          <section
-            aria-label="สรุปยอดเดือนนี้"
-            className="cozy-card flex flex-col justify-between gap-4 rounded-2xl p-5"
-          >
-            {/* Mobile-only compact Month Switcher */}
-            <div className="flex items-center justify-between rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-1 md:hidden">
-              <button
-                type="button"
-                onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
-                aria-label="เดือนก่อนหน้า"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)]"
-              >
-                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-              </button>
-              <span className="text-sm font-bold text-[var(--text-ink)]">
-                {formatMonthLabel(month)}
-              </span>
-              <button
-                type="button"
-                onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
-                aria-label="เดือนถัดไป"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)]"
-              >
-                <ChevronRight className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
+      {/* Main Content: Mobile stacks balance -> uncategorized -> search -> today; Desktop is 2-column (Left List, Right Sticky Summary) */}
+      <main className="mx-auto max-w-5xl px-4 pt-4 pb-28 sm:px-6 lg:py-6 lg:pb-16">
+        <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr] lg:items-start lg:gap-6">
+          {/* Mobile-only compact Balance Hero at very top (zero card border clutter so first transaction appears above the fold!) */}
+          <div className="lg:hidden">
+            <BalanceHero summary={summary} ocrProcessing={ocrProcessing} compact />
+          </div>
 
-            {/* Shiba Companion Greeting Bubble */}
-            <div className="flex items-center gap-3.5">
-              <DogMascot mood={mascotMood} size={64} className="shrink-0" />
-              <div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-[var(--border-bubble)] bg-[var(--bg-bubble)] px-3.5 py-2.5">
-                <p className="text-xs font-bold text-[var(--brand-warm)]">น้องหมา DogSearch</p>
-                <p className="mt-0.5 text-sm leading-snug font-medium text-[var(--text-ink)]">
-                  {companionSpeech}
-                </p>
-              </div>
-            </div>
+          {/* Left Column (Desktop) / Main Flow (Mobile): Uncategorized Banner + OCR Progress + Verification + Day-Grouped List */}
+          <div className="space-y-3.5">
+            {uncategorizedBanner}
+            {ocrProgressBanner}
 
-            {/* 3 Pastel Summary Tiles */}
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="rounded-xl bg-[var(--expense-tint)] px-3 py-3 sm:px-4">
-                <p className="text-xs font-semibold text-[var(--expense-ink)]">จ่ายไป</p>
-                <p className="mt-1 truncate font-mono text-sm font-bold text-[var(--expense)] sm:text-lg">
-                  {formatBaht(summary.expense)}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[var(--income-tint)] px-3 py-3 sm:px-4">
-                <p className="text-xs font-semibold text-[var(--accent-ink)]">รายรับ</p>
-                <p className="mt-1 truncate font-mono text-sm font-bold text-[var(--income)] sm:text-lg">
-                  {formatBaht(summary.income)}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[var(--bg-subtle)] px-3 py-3 sm:px-4">
-                <p className="text-xs font-semibold text-[var(--text-muted)]">คงเหลือ</p>
-                <p
-                  className={`mt-1 truncate font-mono text-sm font-bold sm:text-lg ${
-                    summary.balance < 0 ? "text-[var(--expense)]" : "text-[var(--text-ink)]"
-                  }`}
-                >
-                  {summary.balance < 0
-                    ? `-${formatBaht(Math.abs(summary.balance))}`
-                    : formatBaht(summary.balance)}
-                </p>
-              </div>
-            </div>
-
-            {/* Visual Spending vs Income Balance Bar */}
-            {totalFlow > 0 && (
-              <div className="space-y-1.5">
-                <div className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--income-tint)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--expense)] transition-[width] duration-300"
-                    style={{ width: `${expenseRatio}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)]">
-                  <span>สัดส่วนรายจ่าย {expenseRatio}%</span>
-                  <span>รายรับ {100 - expenseRatio}%</span>
-                </div>
-              </div>
+            {activeSlip && (
+              <VerificationForm
+                activeSlip={activeSlip}
+                queueCount={slipQueue.length}
+                submitting={submittingForm}
+                duplicateWarning={duplicateWarning}
+                onSubmit={handleCreateTransaction}
+                onSkipSlip={removeHeadSlip}
+                onClearAllSlips={clearAllSlips}
+              />
             )}
-          </section>
 
-          <SlipDropzone
-            isProcessing={ocrProcessing}
-            progressPercent={ocrPercent}
-            progressStage={ocrStage}
-            batchStatusText={batchStatusText}
-            canCancel={ocrProcessing && batchStatusText !== null}
-            onCancel={handleCancelOcr}
-            onFilesSelected={handleFilesSelected}
-            onOpenManualEntry={() => setQuickEntryOpen(true)}
-          />
+            <TransactionList
+              month={month}
+              transactions={transactions}
+              loading={loadingTx}
+              error={txError}
+              activeCategoryFilter={activeCategoryFilter}
+              onChangeCategoryFilter={setActiveCategoryFilter}
+              onRetry={() => void loadMonthData(month)}
+              onSelectTransaction={(tx) => setSelectedTx(tx)}
+            />
+          </div>
+
+          {/* Right Column (Desktop Sticky): Balance Hero + Primary Actions + Category Breakdown */}
+          <aside className="hidden space-y-4 lg:sticky lg:top-20 lg:block">
+            <BalanceHero summary={summary} ocrProcessing={ocrProcessing} />
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={ocrProcessing}
+                onClick={() => slipInputRef.current?.click()}
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[#FFFFFF] shadow-[0_2px_0_#135232] transition-all hover:bg-[var(--accent-hover)] disabled:opacity-50"
+              >
+                <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                เพิ่มสลิป
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickEntryOpen(true)}
+                className="inline-flex h-12 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 text-sm font-bold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
+              >
+                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                จดเอง
+              </button>
+            </div>
+
+            <CategoryBreakdown
+              transactions={transactions}
+              activeCategory={activeCategoryFilter}
+              onSelectCategory={setActiveCategoryFilter}
+            />
+          </aside>
         </div>
-
-        {/* Verification Form appears ONLY when a slip needs manual input */}
-        {activeSlip && (
-          <VerificationForm
-            activeSlip={activeSlip}
-            queueCount={slipQueue.length}
-            submitting={submittingForm}
-            duplicateWarning={duplicateWarning}
-            onSubmit={handleCreateTransaction}
-            onSkipSlip={removeHeadSlip}
-            onClearAllSlips={clearAllSlips}
-          />
-        )}
-
-        {/* Scannable 7-day / Paginated Sortable Data Table */}
-        <TransactionTable
-          month={month}
-          transactions={transactions}
-          loading={loadingTx}
-          error={txError}
-          onRetry={() => void loadMonthData(month)}
-          onEdit={(tx) => setEditingTx(tx)}
-          onDelete={(tx) => setDeletingTx(tx)}
-        />
       </main>
 
+      {/* Mobile Sticky Bottom Bar (min 48px primary & secondary buttons) */}
+      <div className="fixed right-0 bottom-0 left-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-4 py-3 backdrop-blur-xs lg:hidden">
+        <div className="mx-auto flex max-w-lg items-center gap-2.5">
+          <button
+            type="button"
+            disabled={ocrProcessing}
+            onClick={() => slipInputRef.current?.click()}
+            className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-bold text-[#FFFFFF] shadow-[0_2px_0_#135232] transition-all hover:bg-[var(--accent-hover)] disabled:opacity-50"
+          >
+            <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            เพิ่มสลิป
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickEntryOpen(true)}
+            className="inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-5 text-sm font-bold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            จดเอง
+          </button>
+        </div>
+      </div>
+
+      {/* Modals & Sheets */}
       <QuickEntryModal
         open={quickEntryOpen}
         submitting={submittingForm}
@@ -789,9 +958,19 @@ export function App() {
         onSubmit={handleCreateTransaction}
       />
 
+      <QuickCategorizeModal
+        open={quickCategorizeOpen}
+        uncategorizedItems={uncategorizedItems}
+        onClose={() => setQuickCategorizeOpen(false)}
+        onAssignCategory={handleQuickAssignCategory}
+      />
+
       <FolderWatcherPanel
         open={foldersOpen}
         onClose={() => setFoldersOpen(false)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onLogout={() => void handleLogout()}
         ocrProcessing={ocrProcessing}
         autoSave={autoSave}
         onToggleAutoSave={toggleAutoSave}
@@ -802,26 +981,22 @@ export function App() {
         onNotify={pushToast}
       />
 
-      <EditTransactionModal
-        transaction={editingTx}
+      <TransactionDetailModal
+        transaction={selectedTx}
         saving={savingEdit}
-        onClose={() => setEditingTx(null)}
+        deleting={deletingTx}
+        onClose={() => setSelectedTx(null)}
         onSave={handleSaveEdit}
-      />
-
-      <ConfirmDeleteModal
-        transaction={deletingTx}
-        deleting={confirmingDelete}
-        onClose={() => setDeletingTx(null)}
-        onConfirm={handleConfirmDelete}
+        onDelete={handleDeleteTransaction}
       />
 
       <ToastContainer
         toasts={toasts}
-        avoidBottom={Boolean(quickEntryOpen || foldersOpen || editingTx || deletingTx)}
+        avoidBottom={true}
         onDismiss={dismissToast}
       />
     </div>
   );
 }
+
 export default App;

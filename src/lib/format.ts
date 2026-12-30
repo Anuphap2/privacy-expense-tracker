@@ -25,8 +25,51 @@ const THAI_DATE_TIME_FORMAT = new Intl.DateTimeFormat("th-TH", {
   timeZone: "Asia/Bangkok",
 });
 
+const THAI_TIME_ONLY_FORMAT = new Intl.DateTimeFormat("th-TH", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+  timeZone: "Asia/Bangkok",
+});
+
+const THAI_DAY_HEADER_FORMAT = new Intl.DateTimeFormat("th-TH", {
+  day: "numeric",
+  month: "short",
+  timeZone: "Asia/Bangkok",
+});
+
 export function formatBaht(amount: number): string {
   return `฿${THAI_CURRENCY.format(amount)}`;
+}
+
+export function formatNumber(amount: number): string {
+  return THAI_CURRENCY.format(amount);
+}
+
+export function formatTimeOnly(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "";
+  return THAI_TIME_ONLY_FORMAT.format(date);
+}
+
+export function getBangkokDayKey(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "unknown";
+  const bkk = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  const y = bkk.getUTCFullYear();
+  const m = String(bkk.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(bkk.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function formatDayGroupLabel(dayKey: string, now: Date = new Date()): string {
+  const todayKey = getBangkokDayKey(now.toISOString());
+  if (dayKey === todayKey) return "วันนี้";
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  if (dayKey === getBangkokDayKey(yesterday.toISOString())) return "เมื่อวาน";
+  const date = new Date(`${dayKey}T12:00:00+07:00`);
+  if (Number.isNaN(date.getTime())) return dayKey;
+  return THAI_DAY_HEADER_FORMAT.format(date);
 }
 
 export function getCurrentMonthValue(): string {

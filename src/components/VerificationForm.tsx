@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, Check, ChevronDown, ChevronUp, SkipForward } from "lucide-react";
 import {
-  DEFAULT_CATEGORIES,
+  getCategoriesForType,
   type CreateTransactionInput,
   type ParsedSlipData,
   type TransactionType,
 } from "../types";
+import { lookupRememberedCategory, rememberRecipientCategory } from "../lib/categoryMemory";
 import { isoToLocalDateTimeInput, localDateTimeInputToIso } from "../lib/format";
 import { buildAutoTransactionNote, inferCategoryFromSlip } from "../lib/slipParser";
 
@@ -25,8 +26,6 @@ interface VerificationFormProps {
   onSkipSlip: () => void;
   onClearAllSlips: () => void;
 }
-
-const PICK_CATEGORIES = DEFAULT_CATEGORIES.filter((c) => c !== "อื่นๆ");
 
 export function VerificationForm({
   activeSlip,
@@ -50,23 +49,36 @@ export function VerificationForm({
   useEffect(() => {
     setType("expense");
     setAmountText(activeSlip.parsed.amount !== null ? String(activeSlip.parsed.amount) : "");
-    setCategory(
-      inferCategoryFromSlip(
-        activeSlip.parsed.rawText,
-        activeSlip.parsed.recipientName ?? activeSlip.parsed.suggestedNote
-      )
-    );
-    setNote(
+    const builtNote =
       buildAutoTransactionNote(
         activeSlip.parsed.recipientName,
         activeSlip.parsed.suggestedNote,
         activeSlip.parsed.bankName
-      ) ?? ""
+      ) ?? "";
+    setNote(builtNote);
+    const remembered = lookupRememberedCategory(builtNote);
+    setCategory(
+      remembered ??
+        inferCategoryFromSlip(
+          activeSlip.parsed.rawText,
+          activeSlip.parsed.recipientName ?? activeSlip.parsed.suggestedNote
+        )
     );
     setDateTimeInput(isoToLocalDateTimeInput(activeSlip.parsed.transactionDate));
     setShowRawOcr(false);
     setValidationError(null);
   }, [activeSlip]);
+
+  const categories = getCategoriesForType(type);
+
+  function handleToggleType() {
+    const nextType: TransactionType = type === "expense" ? "income" : "expense";
+    setType(nextType);
+    const nextCats = getCategoriesForType(nextType);
+    if (!nextCats.includes(category)) {
+      setCategory(nextCats[0]);
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -77,11 +89,16 @@ export function VerificationForm({
     }
 
     setValidationError(null);
+    const finalNote = note.trim() ? note.trim() : null;
+    if (type === "expense") {
+      rememberRecipientCategory(finalNote, category);
+    }
+
     await onSubmit({
       amount: Math.round(numericAmount * 100) / 100,
       type,
-      category: category.trim() || "ทั่วไป",
-      note: note.trim() ? note.trim() : null,
+      category: category.trim() || (type === "income" ? "รายรับอื่น" : "ทั่วไป"),
+      note: finalNote,
       slip_hash: activeSlip.parsed.slipHash ?? null,
       transaction_date: localDateTimeInputToIso(dateTimeInput),
     });
@@ -90,11 +107,11 @@ export function VerificationForm({
   return (
     <section
       aria-label="ตรวจสอบสลิปก่อนบันทึก"
-      className="rounded-xl border border-[var(--accent-text)]/40 bg-[var(--bg-surface)]"
+      className="cozy-card rounded-2xl border-[var(--accent-text)]/40"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3">
         <div>
-          <h2 className="text-sm font-semibold text-[var(--text-ink)]">
+          <h2 className="text-sm font-bold text-[var(--text-ink)]">
             ตรวจสลิปก่อนบันทึก {queueCount > 1 ? `(เหลือ ${queueCount} ใบ)` : ""}
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
@@ -109,9 +126,9 @@ export function VerificationForm({
             type="button"
             onClick={onSkipSlip}
             disabled={submitting}
-            className="inline-flex h-10 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-ink)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            className="inline-flex h-11 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-ink)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
           >
-            <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+            <SkipForward className="h-4 w-4" aria-hidden="true" />
             ข้าม
           </button>
           {queueCount > 1 && (
@@ -119,7 +136,7 @@ export function VerificationForm({
               type="button"
               onClick={onClearAllSlips}
               disabled={submitting}
-              className="inline-flex h-10 items-center rounded-lg px-2.5 text-xs font-medium text-[var(--expense-ink)] hover:bg-[var(--expense-tint)]"
+              className="inline-flex h-11 items-center rounded-xl px-3 text-xs font-semibold text-[var(--expense-ink)] hover:bg-[var(--expense-tint)]"
             >
               ข้ามทั้งหมด
             </button>
@@ -131,7 +148,7 @@ export function VerificationForm({
         {duplicateWarning && (
           <div
             role="alert"
-            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--warn-tint)] px-3.5 py-2.5 text-sm text-[var(--warn)]"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--warn-tint)] px-3.5 py-2.5 text-sm text-[var(--warn)]"
           >
             <span className="inline-flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -140,28 +157,31 @@ export function VerificationForm({
             <button
               type="button"
               onClick={onSkipSlip}
-              className="h-9 rounded-md border border-[var(--warn-border)]/50 bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--warn)]"
+              className="h-11 rounded-lg border border-[var(--warn-border)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--warn)]"
             >
               ข้ามใบซ้ำ
             </button>
           </div>
         )}
 
-        <div className="grid gap-5 md:grid-cols-[170px_1fr]">
-          <div className="flex items-start justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
+        <div className="grid gap-4 md:grid-cols-[150px_1fr]">
+          <div className="flex items-start justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
             <img
               src={activeSlip.previewUrl}
               alt={`ตัวอย่างสลิป ${activeSlip.fileName}`}
-              width={170}
-              height={240}
-              className="max-h-60 w-auto object-contain"
+              width={150}
+              height={220}
+              className="max-h-56 w-auto object-contain"
             />
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="tx-amount" className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+                <label
+                  htmlFor="tx-amount"
+                  className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
+                >
                   จำนวนเงิน (บาท)
                 </label>
                 <input
@@ -173,12 +193,15 @@ export function VerificationForm({
                   onChange={(e) => setAmountText(e.target.value)}
                   placeholder="0.00"
                   disabled={submitting}
-                  className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-lg font-semibold text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
+                  className="tabular-nums h-12 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-lg font-bold text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label htmlFor="tx-date" className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+                <label
+                  htmlFor="tx-date"
+                  className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
+                >
                   วันและเวลา
                 </label>
                 <input
@@ -188,32 +211,32 @@ export function VerificationForm({
                   value={dateTimeInput}
                   onChange={(e) => setDateTimeInput(e.target.value)}
                   disabled={submitting}
-                  className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
+                  className="tabular-nums h-12 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setType(type === "expense" ? "income" : "expense")}
-                className={`h-9 rounded-full border px-3 text-xs font-semibold ${
+                onClick={handleToggleType}
+                className={`h-11 rounded-full border px-3.5 text-xs font-bold ${
                   type === "expense"
-                    ? "border-[var(--expense)]/40 bg-[var(--expense-tint)] text-[var(--expense-ink)]"
+                    ? "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-ink)]"
                     : "border-[var(--income)]/40 bg-[var(--income-tint)] text-[var(--accent-ink)]"
                 }`}
               >
                 {type === "expense" ? "รายจ่าย" : "รายรับ"}
               </button>
-              {PICK_CATEGORIES.map((cat) => (
+              {categories.map((cat) => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => setCategory(cat)}
                   aria-pressed={category === cat}
-                  className={`h-9 rounded-full border px-3 text-xs font-medium ${
+                  className={`h-11 rounded-full border px-3.5 text-xs font-semibold ${
                     category === cat
-                      ? "border-[var(--pill-bg)] bg-[var(--pill-bg)] text-[var(--pill-ink)]"
+                      ? "border-[var(--accent-text)] bg-[var(--accent-tint)] text-[var(--accent-ink)]"
                       : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
                   }`}
                 >
@@ -223,7 +246,10 @@ export function VerificationForm({
             </div>
 
             <div>
-              <label htmlFor="tx-note" className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+              <label
+                htmlFor="tx-note"
+                className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
+              >
                 โอนให้ใคร / โน้ต
               </label>
               <input
@@ -234,12 +260,15 @@ export function VerificationForm({
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="เช่น โอนให้ ร้านกาแฟ"
                 disabled={submitting}
-                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
+                className="h-12 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
               />
             </div>
 
             {validationError && (
-              <p role="alert" className="rounded-lg bg-[var(--expense-tint)] px-3 py-2 text-sm text-[var(--expense-ink)]">
+              <p
+                role="alert"
+                className="rounded-xl bg-[var(--expense-tint)] px-3.5 py-2.5 text-sm text-[var(--expense-ink)]"
+              >
                 {validationError}
               </p>
             )}
@@ -248,7 +277,7 @@ export function VerificationForm({
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-5 text-sm font-semibold text-[#FFFFFF] hover:bg-[var(--accent-hover)] disabled:opacity-60"
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-6 text-sm font-bold text-[#FFFFFF] hover:bg-[var(--accent-hover)] disabled:opacity-60"
               >
                 <Check className="h-4 w-4" aria-hidden="true" />
                 {submitting ? "กำลังบันทึก..." : "บันทึก"}
@@ -258,7 +287,7 @@ export function VerificationForm({
                 type="button"
                 onClick={() => setShowRawOcr((prev) => !prev)}
                 aria-expanded={showRawOcr}
-                className="inline-flex h-10 items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-ink)]"
+                className="inline-flex h-11 items-center gap-1 rounded-xl px-2 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-ink)]"
               >
                 {showRawOcr ? (
                   <ChevronUp className="h-4 w-4" aria-hidden="true" />
@@ -270,7 +299,7 @@ export function VerificationForm({
             </div>
 
             {showRawOcr && (
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-ink)]">
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-ink)]">
                 {activeSlip.parsed.rawText.trim() || "(ไม่พบข้อความ)"}
               </pre>
             )}

@@ -45,20 +45,37 @@ export interface ParsedSlipData {
   amount: number | null;
   transactionDate: string;
   dateDetected: boolean;
+  rawText: string;
+  slipHash: string | null;
   bankName: string | null;
   recipientName: string | null;
   suggestedNote: string | null;
-  rawText: string;
-  slipHash: string | null;
   durationMs?: number;
 }
 
-export const DEFAULT_CATEGORIES = [
+export const EXPENSE_CATEGORIES = [
   "อาหาร",
   "เดินทาง",
   "ช้อปปิ้ง",
   "บิล",
+  "สุขภาพ",
   "ทั่วไป",
-  "เงินเดือน",
-  "อื่นๆ",
 ] as const;
+
+export const INCOME_CATEGORIES = [
+  "เงินเดือน",
+  "ฟรีแลนซ์",
+  "ครอบครัวโอน",
+  "โบนัส",
+  "รายรับอื่น",
+] as const;
+
+export const DEFAULT_CATEGORIES = [...EXPENSE_CATEGORIES] as const;
+
+export function getCategoriesForType(type: TransactionType): readonly string[] {
+  return type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+}
+
+export function isUncategorizedExpense(tx: Pick<Transaction, "type" | "category">): boolean {
+  return tx.type === "expense" && (tx.category === "ทั่วไป" || tx.category === "อื่นๆ" || !tx.category.trim());
+}

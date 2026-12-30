@@ -1,5 +1,5 @@
 interface DogMascotProps {
-  mood?: "happy" | "sniffing" | "sleepy" | "proud";
+  mood?: "happy" | "sniffing" | "sleepy" | "proud" | "worried";
   size?: number;
   className?: string;
 }
@@ -74,6 +74,15 @@ export function DogMascot({ mood = "happy", size = 44, className = "" }: DogMasc
         <>
           <path d="M25.5 42C27.5 39 31.5 39 33.5 42" stroke="#362A22" strokeWidth="2.7" strokeLinecap="round" />
           <path d="M46.5 42C48.5 39 52.5 39 54.5 42" stroke="#362A22" strokeWidth="2.7" strokeLinecap="round" />
+        </>
+      ) : mood === "worried" ? (
+        <>
+          <circle cx="29.5" cy="41" r="3.4" fill="#362A22" />
+          <circle cx="30.8" cy="39.7" r="1.2" fill="#FFFFFF" />
+          <circle cx="50.5" cy="41" r="3.4" fill="#362A22" />
+          <circle cx="51.8" cy="39.7" r="1.2" fill="#FFFFFF" />
+          <path d="M25.5 34.5L33 36.4" stroke="#362A22" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M54.5 34.5L47 36.4" stroke="#362A22" strokeWidth="2.2" strokeLinecap="round" />
         </>
       ) : (
         <>
