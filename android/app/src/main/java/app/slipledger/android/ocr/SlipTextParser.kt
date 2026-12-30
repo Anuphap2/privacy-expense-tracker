@@ -70,7 +70,7 @@ object SlipTextParser {
     private val BALANCE_LINE_REGEX = Regex("คงเหลือ|balance", RegexOption.IGNORE_CASE)
 
     private val RECIPIENT_INLINE_REGEX = Regex(
-        "(?:ไปยัง|ผู้รับ(?:โอน)?|โอน(?:เงิน)?(?:ไป)?(?:ยัง|ให้)?|ชำระให้|จ่ายให้|to\\s*[:\\-])\\s*[:\\-]?\\s*(.+)",
+        "(?:ไปยัง|ผู้รับ(?:โอน)?|โอน(?:เงิน)?(?:ไปยัง|ไปให้|ให้|ถึง)|ชำระให้|จ่ายให้|to\\s*[:\\-])\\s*[:\\-]?\\s*(.+)",
         RegexOption.IGNORE_CASE
     )
     private val RECIPIENT_LABEL_ONLY_REGEX = Regex(
@@ -170,7 +170,7 @@ object SlipTextParser {
 
         fun cleanCandidate(raw: String): String? {
             var s = raw
-                .replace(Regex("^(?:ไปยัง|ผู้รับ(?:โอน)?|โอน(?:เงิน)?(?:ไป)?(?:ยัง|ให้)?|ชำระให้|จ่ายให้|ถึง|to)\\s*[:\\-]?\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("^(?:ไปยัง|ผู้รับ(?:โอน)?|โอน(?:เงิน)?(?:ไปยัง|ไปให้|ให้|ถึง)|ชำระให้|จ่ายให้|ถึง|to)\\s*[:\\-]?\\s*", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("\\s{2,}"), " ")
                 .trim()
                 .trim(':', '-', '.', '|', '"', '\'')
