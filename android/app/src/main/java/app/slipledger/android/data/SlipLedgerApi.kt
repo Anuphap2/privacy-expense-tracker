@@ -168,4 +168,38 @@ object SlipLedgerApi {
         store.clearSessionCookie()
         rejectedSession = null
     }
+
+    /** Fetches today's budget + current month summary in one call for both Android widgets. */
+    fun fetchWidgetSummary(store: SyncStore): WidgetSummarySnapshot? {
+        val baseUrl = store.getApiBaseUrl()
+        val session = currentSession(store) ?: return null
+
+        val request = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/api/settings")
+            .header("Accept", "application/json")
+            .header("Cookie", session)
+            .get()
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                when (response.code) {
+                    200 -> {
+                        val obj = JSONObject(rawBody)
+                        obj.put("updated_at_ms", System.currentTimeMillis())
+                        WidgetSummarySnapshot.fromJson(obj)
+                    }
+                    401 -> {
+                        rejectedSession = session
+                        store.clearSessionCookie()
+                        null
+                    }
+                    else -> null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 }

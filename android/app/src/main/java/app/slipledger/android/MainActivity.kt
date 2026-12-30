@@ -2,6 +2,7 @@ package app.slipledger.android
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -84,6 +85,9 @@ import app.slipledger.android.ui.LocalDogColors
 import app.slipledger.android.ui.SlipLedgerTheme
 import app.slipledger.android.ui.WebAppBridge
 import app.slipledger.android.ui.WebLedgerScreen
+import app.slipledger.android.widget.BudgetWidgetProvider
+import app.slipledger.android.widget.MonthlySummaryWidgetProvider
+import app.slipledger.android.widget.WidgetUpdater
 import app.slipledger.android.worker.SlipFolderScanWorker
 import app.slipledger.android.worker.SlipWorkScheduler
 import kotlinx.coroutines.Dispatchers
@@ -144,6 +148,9 @@ class MainActivity : ComponentActivity() {
         },
         onRefreshSync = {
             handleManualRefreshSync()
+        },
+        onDataChanged = {
+            WidgetUpdater.refreshAllAsync(this)
         }
     )
 
@@ -244,6 +251,7 @@ class MainActivity : ComponentActivity() {
             SlipWorkScheduler.scheduleBackgroundWatch(this)
             SlipWorkScheduler.enqueueQuickNewCheck(this)
         }
+        WidgetUpdater.refreshAllAsync(this)
     }
 
     override fun onPause() {
@@ -442,6 +450,12 @@ class MainActivity : ComponentActivity() {
                             onCheckNewSlips = {
                                 triggerManualScan()
                             },
+                            onPinBudgetWidget = {
+                                requestPinWidget(BudgetWidgetProvider::class.java, "งบวันนี้")
+                            },
+                            onPinMonthlyWidget = {
+                                requestPinWidget(MonthlySummaryWidgetProvider::class.java, "สรุปเดือนนี้")
+                            },
                             onDeleteAllData = {
                                 handleDeleteAllData()
                             },
@@ -509,6 +523,7 @@ class MainActivity : ComponentActivity() {
                     is DeleteAllResult.Deleted -> {
                         lastWebSyncMs = store.getLastSyncTimestampMs()
                         webReloadToken++
+                        WidgetUpdater.refreshAllAsync(this@MainActivity)
                         showToast(
                             if (result.count > 0) {
                                 "ลบข้อมูลทั้งหมดแล้ว ${result.count} รายการ"
@@ -547,6 +562,7 @@ class MainActivity : ComponentActivity() {
     private fun handleManualRefreshSync() {
         CookieManager.getInstance().flush()
         SlipLedgerApi.syncSessionFromWebView(store)
+        WidgetUpdater.refreshAllAsync(this)
         if (store.getWatchedFolders().isNotEmpty()) {
             SlipWorkScheduler.enqueueQuickNewCheck(this)
         }
@@ -567,6 +583,7 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().flush()
         SlipLedgerApi.syncSessionFromWebView(store)
         refreshUiState()
+        WidgetUpdater.refreshAllAsync(this)
         if (store.getPendingUploads().isEmpty()) return
         lifecycleScope.launch(Dispatchers.IO) {
             val created = TransactionUploader.flushPending(applicationContext, store)
@@ -782,6 +799,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun requestPinWidget(providerClass: Class<*>, label: String) {
+        val mgr = AppWidgetManager.getInstance(this)
+        if (mgr.isRequestPinAppWidgetSupported) {
+            val provider = ComponentName(this, providerClass)
+            val requested = runCatching { mgr.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
+            if (requested) {
+                WidgetUpdater.refreshAllAsync(this)
+                return
+            }
+        }
+        showToast("กดค้างที่หน้าจอโฮม → วิดเจ็ต → เลือก DogSearch ($label)")
     }
 
     private fun showToast(message: String) {

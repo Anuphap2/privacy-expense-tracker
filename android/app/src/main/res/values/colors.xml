@@ -1,0 +1,12 @@
+<resources>
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="widget_border">#DDE5DD</color>
+    <color name="widget_chip_bg">#F4F7F4</color>
+    <color name="widget_ink">#1C231F</color>
+    <color name="widget_muted">#5C6A62</color>
+    <color name="widget_accent">#1E7E4E</color>
+    <color name="widget_income">#167948</color>
+    <color name="widget_expense">#DC2626</color>
+    <color name="widget_warn">#B54F0A</color>
+    <color name="widget_track">#E5ECE6</color>
+</resources>

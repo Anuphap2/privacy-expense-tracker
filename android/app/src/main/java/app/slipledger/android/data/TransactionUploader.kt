@@ -2,6 +2,7 @@ package app.slipledger.android.data
 
 import android.content.Context
 import app.slipledger.android.service.SyncNotifier
+import app.slipledger.android.widget.WidgetUpdater
 
 /** Uploads one parsed transaction and keeps the local dedup list, log, notifications and pending queue in step. */
 object TransactionUploader {
@@ -41,6 +42,7 @@ object TransactionUploader {
                 if (notifyUser) {
                     SyncNotifier.notifyRecorded(context, payload, source)
                 }
+                WidgetUpdater.refreshAllAsync(context)
             }
             SyncUploadResult.Duplicate -> markSynced(store, payload, dedupSource)
             SyncUploadResult.AuthRequired -> {

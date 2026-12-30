@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-latest"
-          NOTES="## DogSearch Android (v1.4.0)\n\n- แจ้งเตือนจาก DogSearch ทันทีเมื่อจดยอดสำเร็จ/ไม่สำเร็จ พร้อมยอดเงิน\n- รองรับโอนถี่ ๆ ยอดเดิมจากบัญชีเดิมได้ทุกครั้งโดยไม่ซ้ำกับสลิป\n- บันทึก session สำรองให้ทำงานเบื้องหลังตอนพับแอพได้เสถียร + รีโหลดอัตโนมัติ + ปุ่ม Refresh\n\n**วิธีติดตั้ง:** ดาวน์โหลดไฟล์ \`DogSearch.apk\` ด้านล่างแล้วแตะติดตั้งบน Android"
+          NOTES="## DogSearch Android (v1.5.0)\n\n- เพิ่ม 2 Home Screen Widgets: งบใช้จ่ายคงเหลือวันนี้ และ สรุปยอดรับ-จ่ายเดือนนี้ (อัปเดตอัตโนมัติ + ปุ่มเพิ่มจากหน้าตั้งค่า)\n- ตั้งงบใช้จ่ายต่อวันและดูยอดคงเหลือได้ตลอด\n- เพิ่มกราฟสรุปยอดรายเดือน (รายวันพร้อมเส้นงบ) และรายปี (12 เดือน)\n\n**วิธีติดตั้ง:** ดาวน์โหลดไฟล์ \`DogSearch.apk\` ด้านล่างแล้วแตะติดตั้งบน Android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" DogSearch.apk --clobber
             gh release edit "$TAG" --title "DogSearch Android (Latest)" --notes "$(printf "$NOTES")"

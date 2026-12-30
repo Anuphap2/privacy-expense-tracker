@@ -33,4 +33,21 @@ class PendingUploadTest {
         assertEquals(payload, restored)
         assertNull(ParsedTransactionPayload.fromJson(JSONObject("{}")))
     }
+
+    @Test
+    fun widgetSummarySnapshotRoundTripsJson() {
+        val snap = WidgetSummarySnapshot(
+            dailyBudget = 300.0,
+            todayDate = "2026-12-30",
+            todayExpense = 120.5,
+            todayIncome = 500.0,
+            currentMonth = "2026-12",
+            monthExpense = 4250.0,
+            monthIncome = 15000.0,
+            monthBalance = 10750.0,
+            updatedAtMs = 1_798_615_800_000L
+        )
+        val restored = WidgetSummarySnapshot.fromJson(JSONObject(snap.toJson().toString()))
+        assertEquals(snap, restored)
+    }
 }

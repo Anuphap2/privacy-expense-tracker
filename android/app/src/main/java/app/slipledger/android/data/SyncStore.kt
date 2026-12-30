@@ -414,6 +414,17 @@ class SyncStore private constructor(context: Context) {
         prefs.edit().remove(KEY_SAVED_SESSION).apply()
     }
 
+    @Synchronized
+    fun saveWidgetSummary(snapshot: WidgetSummarySnapshot) {
+        prefs.edit().putString(KEY_WIDGET_SUMMARY, snapshot.toJson().toString()).apply()
+    }
+
+    @Synchronized
+    fun getWidgetSummary(): WidgetSummarySnapshot? {
+        val raw = prefs.getString(KEY_WIDGET_SUMMARY, null) ?: return null
+        return runCatching { WidgetSummarySnapshot.fromJson(JSONObject(raw)) }.getOrNull()
+    }
+
     companion object {
         const val DEFAULT_API_BASE_URL = "https://privacy-expense-tracker.syncspace-api.workers.dev"
         private const val PREFS_NAME = "slipledger_sync_prefs_v1"
@@ -431,6 +442,7 @@ class SyncStore private constructor(context: Context) {
         private const val KEY_LAST_SCAN_MS = "last_scan_ms"
         private const val KEY_WATCH_BASELINE_MS = "watch_baseline_ms"
         private const val KEY_SAVED_SESSION = "saved_session_cookie"
+        private const val KEY_WIDGET_SUMMARY = "widget_summary_snapshot"
 
         private const val MAX_SEEN_FILES = 5_000
         private const val MAX_FINGERPRINTS = 120

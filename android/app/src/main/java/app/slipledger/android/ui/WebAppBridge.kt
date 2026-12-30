@@ -14,7 +14,8 @@ class WebAppBridge(
     private val onSignedIn: () -> Unit,
     private val onOpenAutoSync: () -> Unit,
     private val onClearLocalSyncCache: () -> Unit,
-    private val onRefreshSync: () -> Unit
+    private val onRefreshSync: () -> Unit,
+    private val onDataChanged: () -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -45,6 +46,11 @@ class WebAppBridge(
     @JavascriptInterface
     fun refreshSync() {
         mainHandler.post { onRefreshSync() }
+    }
+
+    @JavascriptInterface
+    fun notifyDataChanged() {
+        mainHandler.post { onDataChanged() }
     }
 
     companion object {

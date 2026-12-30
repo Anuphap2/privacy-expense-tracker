@@ -69,3 +69,44 @@ sealed class DeleteAllResult {
     data object AuthRequired : DeleteAllResult()
     data class Failure(val message: String) : DeleteAllResult()
 }
+
+data class WidgetSummarySnapshot(
+    val dailyBudget: Double?,
+    val todayDate: String,
+    val todayExpense: Double,
+    val todayIncome: Double,
+    val currentMonth: String,
+    val monthExpense: Double,
+    val monthIncome: Double,
+    val monthBalance: Double,
+    val updatedAtMs: Long
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        if (dailyBudget != null) put("daily_budget", dailyBudget) else put("daily_budget", JSONObject.NULL)
+        put("today_date", todayDate)
+        put("today_expense", todayExpense)
+        put("today_income", todayIncome)
+        put("current_month", currentMonth)
+        put("month_expense", monthExpense)
+        put("month_income", monthIncome)
+        put("month_balance", monthBalance)
+        put("updated_at_ms", updatedAtMs)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): WidgetSummarySnapshot {
+            val budget = if (obj.isNull("daily_budget")) null else obj.optDouble("daily_budget").takeIf { !it.isNaN() && it > 0.0 }
+            return WidgetSummarySnapshot(
+                dailyBudget = budget,
+                todayDate = obj.optString("today_date", ""),
+                todayExpense = obj.optDouble("today_expense", 0.0),
+                todayIncome = obj.optDouble("today_income", 0.0),
+                currentMonth = obj.optString("current_month", ""),
+                monthExpense = obj.optDouble("month_expense", 0.0),
+                monthIncome = obj.optDouble("month_income", 0.0),
+                monthBalance = obj.optDouble("month_balance", 0.0),
+                updatedAtMs = obj.optLong("updated_at_ms", System.currentTimeMillis())
+            )
+        }
+    }
+}

@@ -66,5 +66,33 @@
             </intent-filter>
         </receiver>
 
+        <!-- Home Screen Widget #1: Daily Budget Remaining -->
+        <receiver
+            android:name=".widget.BudgetWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_daily_budget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="app.slipledger.android.ACTION_REFRESH_WIDGETS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/budget_widget_info" />
+        </receiver>
+
+        <!-- Home Screen Widget #2: Monthly Expense / Income / Balance Summary -->
+        <receiver
+            android:name=".widget.MonthlySummaryWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_monthly_summary_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="app.slipledger.android.ACTION_REFRESH_WIDGETS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/monthly_summary_widget_info" />
+        </receiver>
+
     </application>
 </manifest>
