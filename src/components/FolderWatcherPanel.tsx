@@ -46,8 +46,13 @@ import {
 import { Modal } from "./Modal";
 import type { ToastVariant } from "./ToastContainer";
 
-const POLL_INTERVAL_FAST_MS = 5000;
-const POLL_INTERVAL_LARGE_MS = 10000;
+const POLL_INTERVAL_FAST_MS = 4000;
+const POLL_INTERVAL_LARGE_MS = 8000;
+
+export interface PendingPermissionFolder {
+  id: string;
+  label: string;
+}
 
 interface FolderWatcherModalProps {
   open: boolean;
@@ -59,6 +64,8 @@ interface FolderWatcherModalProps {
   autoSave: boolean;
   onToggleAutoSave: () => void;
   onActiveCountChange: (count: number) => void;
+  onPendingPermissionChange: (folders: PendingPermissionFolder[]) => void;
+  reconnectTrigger: number;
   onNewSlipsDetected: (files: File[], sourceLabel: string) => void;
   onNotify: (variant: ToastVariant, title: string, description?: string) => void;
 }
@@ -73,6 +80,8 @@ export function FolderWatcherPanel({
   autoSave,
   onToggleAutoSave,
   onActiveCountChange,
+  onPendingPermissionChange,
+  reconnectTrigger,
   onNewSlipsDetected,
   onNotify,
 }: FolderWatcherModalProps) {
@@ -94,22 +103,33 @@ export function FolderWatcherPanel({
   const foldersRef = useRef<WatchedFolderRecord[]>([]);
   const permissionsRef = useRef<Record<string, FolderPermissionState>>({});
   const scanningLockRef = useRef<Set<string>>(new Set());
+  const pendingRescanIdsRef = useRef<Set<string>>(new Set());
   const ocrProcessingRef = useRef(ocrProcessing);
+  const onNewSlipsDetectedRef = useRef(onNewSlipsDetected);
+  const onNotifyRef = useRef(onNotify);
+  const initialCatchupDoneRef = useRef(false);
 
   foldersRef.current = folders;
   permissionsRef.current = permissions;
   ocrProcessingRef.current = ocrProcessing;
+  onNewSlipsDetectedRef.current = onNewSlipsDetected;
+  onNotifyRef.current = onNotify;
 
   const fsApiSupported = supportsDirectoryPicker();
   const observerSupported = supportsFileSystemObserver();
 
-  // Report live watcher count up to the quiet header badge
+  // Report active watcher count & any folders needing 1-tap permission reconnect after reload
   useEffect(() => {
     const active = folders.filter(
       (folder) => folder.autoWatch && permissions[folder.id] === "granted"
     ).length;
     onActiveCountChange(active);
-  }, [folders, permissions, onActiveCountChange]);
+
+    const pending = folders
+      .filter((folder) => folder.autoWatch && permissions[folder.id] && permissions[folder.id] !== "granted")
+      .map((folder) => ({ id: folder.id, label: folder.label }));
+    onPendingPermissionChange(pending);
+  }, [folders, permissions, onActiveCountChange, onPendingPermissionChange]);
 
   useEffect(() => {
     let active = true;
@@ -134,15 +154,22 @@ export function FolderWatcherPanel({
 
   const runFolderScan = useCallback(
     async (folderId: string, options?: { silentIfEmpty?: boolean }) => {
-      if (scanningLockRef.current.has(folderId)) return;
+      if (ocrProcessingRef.current) {
+        pendingRescanIdsRef.current.add(folderId);
+        return;
+      }
+      if (scanningLockRef.current.has(folderId)) {
+        pendingRescanIdsRef.current.add(folderId);
+        return;
+      }
       const target = foldersRef.current.find((item) => item.id === folderId);
       if (!target) return;
 
       const perm = await queryFolderPermission(target.handle);
-      setPermissions((prev) => ({ ...prev, [folderId]: perm }));
+      setPermissions((prev) => (prev[folderId] === perm ? prev : { ...prev, [folderId]: perm }));
       if (perm !== "granted") {
         if (!options?.silentIfEmpty) {
-          onNotify("warning", `กด "อนุญาต" ที่โฟลเดอร์ ${target.label} ก่อน`);
+          onNotifyRef.current("warning", `กด "อนุญาต" ที่โฟลเดอร์ ${target.label} ก่อน`);
         }
         return;
       }
@@ -158,14 +185,14 @@ export function FolderWatcherPanel({
         );
 
         if (newFiles.length > 0) {
-          onNotify("info", `พบสลิปใหม่ ${newFiles.length} รูปใน ${updatedRecord.label}`);
-          onNewSlipsDetected(newFiles, updatedRecord.label);
+          onNotifyRef.current("info", `พบสลิปใหม่ ${newFiles.length} รูปใน ${updatedRecord.label}`);
+          onNewSlipsDetectedRef.current(newFiles, updatedRecord.label);
         } else if (!options?.silentIfEmpty) {
-          onNotify("info", `ยังไม่มีรูปใหม่ใน ${updatedRecord.label}`);
+          onNotifyRef.current("info", `ยังไม่มีรูปใหม่ใน ${updatedRecord.label}`);
         }
       } catch (err) {
         if (!options?.silentIfEmpty) {
-          onNotify(
+          onNotifyRef.current(
             "error",
             `อ่านโฟลเดอร์ ${target.label} ไม่ได้`,
             err instanceof Error ? err.message : undefined
@@ -176,10 +203,52 @@ export function FolderWatcherPanel({
         setScanningId((current) => (current === folderId ? null : current));
       }
     },
-    [onNewSlipsDetected, onNotify]
+    []
   );
 
-  // Keeps watching in the background even when modal is closed
+  // Flush any queued folder rescans immediately once OCR finishes
+  useEffect(() => {
+    if (ocrProcessing || pendingRescanIdsRef.current.size === 0) return;
+    const queued = Array.from(pendingRescanIdsRef.current);
+    pendingRescanIdsRef.current.clear();
+    for (const folderId of queued) {
+      void runFolderScan(folderId, { silentIfEmpty: true });
+    }
+  }, [ocrProcessing, runFolderScan]);
+
+  // Immediate catch-up scan on mount for folders that already have granted permission
+  useEffect(() => {
+    if (loadingFolders || initialCatchupDoneRef.current) return;
+    initialCatchupDoneRef.current = true;
+    for (const folder of folders) {
+      if (folder.autoWatch && permissions[folder.id] === "granted") {
+        void runFolderScan(folder.id, { silentIfEmpty: true });
+      }
+    }
+  }, [loadingFolders, folders, permissions, runFolderScan]);
+
+  // Handle 1-tap reconnect triggered from the main screen banner
+  useEffect(() => {
+    if (reconnectTrigger <= 0) return;
+    void (async () => {
+      const pending = foldersRef.current.filter(
+        (folder) => folder.autoWatch && permissionsRef.current[folder.id] !== "granted"
+      );
+      for (const folder of pending) {
+        const granted = await requestFolderPermission(folder.handle);
+        setPermissions((prev) => ({
+          ...prev,
+          [folder.id]: granted ? "granted" : "denied",
+        }));
+        if (granted) {
+          onNotifyRef.current("success", `กลับมาเฝ้าดู ${folder.label} แล้ว`);
+          await runFolderScan(folder.id, { silentIfEmpty: true });
+        }
+      }
+    })();
+  }, [reconnectTrigger, runFolderScan]);
+
+  // Keeps watching in the background even when modal is closed or window is behind another app
   useEffect(() => {
     if (!fsApiSupported || !observerSupported) return;
 
@@ -192,10 +261,8 @@ export function FolderWatcherPanel({
         const prevTimer = timers.get(folder.id);
         if (prevTimer) window.clearTimeout(prevTimer);
         const timerId = window.setTimeout(() => {
-          if (!ocrProcessingRef.current) {
-            void runFolderScan(folder.id, { silentIfEmpty: true });
-          }
-        }, 800);
+          void runFolderScan(folder.id, { silentIfEmpty: true });
+        }, 600);
         timers.set(folder.id, timerId);
       });
       if (observer) {
@@ -222,7 +289,7 @@ export function FolderWatcherPanel({
     const pollMs = hasLargeFolder ? POLL_INTERVAL_LARGE_MS : POLL_INTERVAL_FAST_MS;
 
     const scanAllActive = () => {
-      if (document.visibilityState !== "visible" || ocrProcessingRef.current) return;
+      if (ocrProcessingRef.current) return;
       for (const folder of foldersRef.current) {
         if (folder.autoWatch && permissionsRef.current[folder.id] === "granted") {
           void runFolderScan(folder.id, { silentIfEmpty: true });
@@ -273,8 +340,24 @@ export function FolderWatcherPanel({
         truncatedCount = result.truncatedCount;
       }
 
+      // Reuse existing record ID if user picked the exact same folder again (avoids duplicates)
+      let existingId: string | null = null;
+      for (const existing of foldersRef.current) {
+        try {
+          if (await existing.handle.isSameEntry(handle)) {
+            existingId = existing.id;
+            break;
+          }
+        } catch {
+          if (existing.folderName === handle.name) {
+            existingId = existing.id;
+            break;
+          }
+        }
+      }
+
       const record: WatchedFolderRecord = {
-        id: crypto.randomUUID(),
+        id: existingId ?? crypto.randomUUID(),
         label,
         folderName: handle.name,
         handle,
@@ -288,7 +371,9 @@ export function FolderWatcherPanel({
       };
 
       await saveWatchedFolder(record);
-      setFolders((prev) => [...prev, record]);
+      setFolders((prev) =>
+        existingId ? prev.map((f) => (f.id === existingId ? record : f)) : [...prev, record]
+      );
       setPermissions((prev) => ({ ...prev, [record.id]: "granted" }));
 
       if (selectedFiles.length > 0) {
@@ -629,7 +714,7 @@ export function FolderWatcherPanel({
                   : "เลือกโฟลเดอร์สลิป"}
               </button>
               <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                บนมือถือแนะนำติดตั้งแอพ DogSearch แล้วกดแชร์สลิปจากแอพธนาคารส่งเข้าได้เลย
+                เบราว์เซอร์บนมือถือไม่อนุญาตให้เว็บเฝ้าดูโฟลเดอร์อัตโนมัติ (เลือกได้ทีละครั้ง) แนะนำติดตั้ง DogSearch ลงหน้าจอโฮม แล้วกดแชร์สลิปจากแอพธนาคารส่งเข้าได้เลย
               </p>
             </>
           )}

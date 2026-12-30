@@ -42,7 +42,10 @@ import {
 import { BalanceHero } from "./components/BalanceHero";
 import { CategoryBreakdown } from "./components/CategoryBreakdown";
 import { DogMascot } from "./components/DogMascot";
-import { FolderWatcherPanel } from "./components/FolderWatcherPanel";
+import {
+  FolderWatcherPanel,
+  type PendingPermissionFolder,
+} from "./components/FolderWatcherPanel";
 import { LoginScreen } from "./components/LoginScreen";
 import { QuickCategorizeModal } from "./components/QuickCategorizeModal";
 import { QuickEntryModal } from "./components/QuickEntryModal";
@@ -97,6 +100,8 @@ export function App() {
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [quickCategorizeOpen, setQuickCategorizeOpen] = useState(false);
   const [activeFolderCount, setActiveFolderCount] = useState(0);
+  const [pendingFolders, setPendingFolders] = useState<PendingPermissionFolder[]>([]);
+  const [folderReconnectTrigger, setFolderReconnectTrigger] = useState(0);
 
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -710,6 +715,23 @@ export function App() {
     </div>
   ) : null;
 
+  const reconnectFolderBanner =
+    pendingFolders.length > 0 ? (
+      <button
+        type="button"
+        onClick={() => setFolderReconnectTrigger((n) => n + 1)}
+        className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--accent-text)]/40 bg-[var(--accent-tint)] px-3.5 py-2.5 text-left text-[var(--accent-ink)] transition-opacity hover:opacity-90"
+      >
+        <span className="flex items-center gap-2 text-xs font-bold">
+          <FolderSync className="h-4 w-4 shrink-0" aria-hidden="true" />
+          โฟลเดอร์ {pendingFolders.map((f) => f.label).join(", ")} รอแตะเพื่อเฝ้าดูต่อ
+        </span>
+        <span className="shrink-0 rounded-lg bg-[var(--accent)] px-2.5 py-1 text-xs font-bold text-[#FFFFFF]">
+          เปิดเฝ้าดูต่อ
+        </span>
+      </button>
+    ) : null;
+
   const uncategorizedBanner =
     uncategorizedItems.length > 0 ? (
       <button
@@ -865,8 +887,9 @@ export function App() {
             <BalanceHero summary={summary} ocrProcessing={ocrProcessing} compact />
           </div>
 
-          {/* Left Column (Desktop) / Main Flow (Mobile): Uncategorized Banner + OCR Progress + Verification + Day-Grouped List */}
+          {/* Left Column (Desktop) / Main Flow (Mobile): Folder Reconnect + Uncategorized + OCR Progress + Verification + Day-Grouped List */}
           <div className="space-y-3.5">
+            {reconnectFolderBanner}
             {uncategorizedBanner}
             {ocrProgressBanner}
 
@@ -975,9 +998,9 @@ export function App() {
         autoSave={autoSave}
         onToggleAutoSave={toggleAutoSave}
         onActiveCountChange={setActiveFolderCount}
-        onNewSlipsDetected={(files) => {
-          void handleFilesSelected(files);
-        }}
+        onPendingPermissionChange={setPendingFolders}
+        reconnectTrigger={folderReconnectTrigger}
+        onNewSlipsDetected={handleFilesSelected}
         onNotify={pushToast}
       />
 
