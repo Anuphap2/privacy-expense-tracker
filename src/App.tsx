@@ -290,6 +290,12 @@ export function App() {
               }
               return;
             } catch (saveErr) {
+              if (saveErr instanceof ApiError && saveErr.status === 401) {
+                URL.revokeObjectURL(previewUrl);
+                setAuthState("unauthenticated");
+                ocrCancelRef.current = true;
+                return;
+              }
               if (saveErr instanceof ApiError && saveErr.status === 409) {
                 URL.revokeObjectURL(previewUrl);
                 duplicateCount += 1;
@@ -395,8 +401,9 @@ export function App() {
     [autoSave, loadMonthData, month, pushToast]
   );
 
-  // Consume shared images from PWA Web Share Target (?shared=true)
+  // Consume shared images from PWA Web Share Target (?shared=true) ONLY once authenticated
   useEffect(() => {
+    if (authState !== "authenticated") return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("shared") !== "true") return;
 
@@ -410,7 +417,7 @@ export function App() {
         void handleFilesSelected(files);
       }
     });
-  }, [handleFilesSelected]);
+  }, [authState, handleFilesSelected]);
 
   // Global Ctrl+V clipboard paste listener for slip images
   useEffect(() => {
