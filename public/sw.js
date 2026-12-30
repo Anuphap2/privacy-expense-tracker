@@ -1,4 +1,4 @@
-const SHELL_CACHE = "dogsearch-shell-v21";
+const SHELL_CACHE = "dogsearch-shell-v22";
 const OCR_CACHE = "dogsearch-ocr-v1";
 const SHARE_CACHE = "slip-share-target-v1";
 const SHARE_INDEX_URL = "/__shared_slips_index__.json";
@@ -151,7 +151,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) {
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/downloads/")
+  ) {
     return;
   }
 

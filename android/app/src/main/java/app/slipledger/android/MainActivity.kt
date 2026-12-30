@@ -31,9 +31,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,14 +46,18 @@ import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -75,11 +82,14 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import app.slipledger.android.data.AppUpdater
 import app.slipledger.android.data.DeleteAllResult
 import app.slipledger.android.data.SlipLedgerApi
 import app.slipledger.android.data.SyncStore
 import app.slipledger.android.data.SyncUploadResult
 import app.slipledger.android.data.TransactionUploader
+import app.slipledger.android.data.UpdateCheckResult
+import app.slipledger.android.data.UpdateDownloadResult
 import app.slipledger.android.data.WatchedFolderItem
 import app.slipledger.android.ocr.OnDeviceSlipOcrSession
 import app.slipledger.android.ocr.SlipReadResult
@@ -101,6 +111,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -119,6 +130,9 @@ class MainActivity : ComponentActivity() {
     private var lastWebSyncMs by mutableStateOf(0L)
     private var toastMessage by mutableStateOf<String?>(null)
     private var newlyAddedFolderName by mutableStateOf<String?>(null)
+    private var updateBannerDismissed by mutableStateOf(false)
+    private var lastUpdateCheckMs = 0L
+    private var pendingInstallApk: File? = null
     private var pendingWebFileCallback: ValueCallback<Array<Uri>>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val checkWebNavigation = Runnable {
@@ -270,6 +284,16 @@ class MainActivity : ComponentActivity() {
             SlipWorkScheduler.enqueueQuickNewCheck(this)
         }
         WidgetUpdater.refreshAllAsync(this)
+
+        // If the user just returned from granting "Install unknown apps", resume installing right away
+        val pendingApk = pendingInstallApk
+        if (pendingApk != null && pendingApk.exists() && AppUpdater.canRequestPackageInstalls(this)) {
+            pendingInstallApk = null
+            runCatching { AppUpdater.launchInstaller(this, pendingApk) }
+                .onFailure { showToast("เปิดหน้าติดตั้งไม่สำเร็จ") }
+        } else if (System.currentTimeMillis() - lastUpdateCheckMs >= UPDATE_CHECK_INTERVAL_MS) {
+            checkForAppUpdate(silent = true)
+        }
     }
 
     override fun onPause() {
@@ -475,6 +499,12 @@ class MainActivity : ComponentActivity() {
                             onSignIn = { selectedTab = 0 },
                             onRequestIgnoreBattery = {
                                 requestBatteryOptimizationExemption()
+                            },
+                            onCheckAppUpdate = {
+                                checkForAppUpdate(silent = false)
+                            },
+                            onStartAppUpdate = {
+                                downloadAndInstallUpdate()
                             }
                         )
                     }
@@ -518,6 +548,77 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     )
+                }
+
+                val availableUpdate = uiState.availableUpdate
+                if (availableUpdate != null && (!updateBannerDismissed || uiState.isDownloadingUpdate)) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = colors.surface,
+                        contentColor = colors.ink,
+                        shadowElevation = 8.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, start = 14.dp, end = 14.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "มีอัปเดต DogSearch v${availableUpdate.versionName}",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.ink
+                                    )
+                                    val subtitle = when {
+                                        uiState.isDownloadingUpdate ->
+                                            "กำลังดาวน์โหลด ${(uiState.updateDownloadProgress * 100).toInt()}%"
+                                        availableUpdate.notes.isNotBlank() ->
+                                            availableUpdate.notes
+                                        else ->
+                                            "กดอัปเดตผ่านแอปได้เลย ไม่ต้องต่อสาย"
+                                    }
+                                    Text(
+                                        text = subtitle,
+                                        fontSize = 13.sp,
+                                        color = colors.muted
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                if (!uiState.isDownloadingUpdate) {
+                                    TextButton(onClick = { updateBannerDismissed = true }) {
+                                        Text("ภายหลัง", color = colors.muted, fontSize = 13.sp)
+                                    }
+                                    Button(
+                                        onClick = { downloadAndInstallUpdate() },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colors.action,
+                                            contentColor = colors.actionInk
+                                        )
+                                    ) {
+                                        Text("อัปเดต", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            if (uiState.isDownloadingUpdate) {
+                                LinearProgressIndicator(
+                                    progress = { uiState.updateDownloadProgress.coerceIn(0f, 1f) },
+                                    color = colors.action,
+                                    trackColor = colors.hairline,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp)
+                                        .height(5.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 val currentToast = toastMessage
@@ -979,6 +1080,79 @@ class MainActivity : ComponentActivity() {
     private fun formatCount(count: Int): String =
         NumberFormat.getIntegerInstance(Locale.US).format(count)
 
+    private fun checkForAppUpdate(silent: Boolean) {
+        if (uiState.isCheckingUpdate || uiState.isDownloadingUpdate) return
+        lastUpdateCheckMs = System.currentTimeMillis()
+        uiState = uiState.copy(isCheckingUpdate = true)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = AppUpdater.checkForUpdate(
+                baseUrl = store.getApiBaseUrl(),
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+            withContext(Dispatchers.Main) {
+                uiState = uiState.copy(isCheckingUpdate = false)
+                when (result) {
+                    is UpdateCheckResult.Available -> {
+                        updateBannerDismissed = false
+                        uiState = uiState.copy(availableUpdate = result.release)
+                        if (!silent) {
+                            showToast("พบเวอร์ชันใหม่ v${result.release.versionName}")
+                        }
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        uiState = uiState.copy(availableUpdate = null)
+                        if (!silent) {
+                            showToast("ใช้เวอร์ชันล่าสุดแล้ว (v${result.currentVersionName})")
+                        }
+                    }
+                    is UpdateCheckResult.Failed -> {
+                        if (!silent) {
+                            showToast(result.message)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun downloadAndInstallUpdate() {
+        val release = uiState.availableUpdate ?: return
+        if (uiState.isDownloadingUpdate) return
+        uiState = uiState.copy(isDownloadingUpdate = true, updateDownloadProgress = 0f)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = AppUpdater.downloadApk(
+                context = applicationContext,
+                release = release,
+                onProgress = { progress ->
+                    mainHandler.post {
+                        uiState = uiState.copy(updateDownloadProgress = progress)
+                    }
+                }
+            )
+            withContext(Dispatchers.Main) {
+                uiState = uiState.copy(isDownloadingUpdate = false)
+                when (result) {
+                    is UpdateDownloadResult.Downloaded -> {
+                        val launched = runCatching {
+                            AppUpdater.launchInstaller(this@MainActivity, result.file)
+                        }.getOrElse {
+                            showToast("เปิดหน้าติดตั้งไม่สำเร็จ")
+                            return@withContext
+                        }
+                        if (!launched) {
+                            pendingInstallApk = result.file
+                            showToast("เปิด \"อนุญาตจากแหล่งนี้\" ครั้งเดียว แล้วกลับมากดอัปเดต")
+                        }
+                    }
+                    is UpdateDownloadResult.Failed -> {
+                        showToast(result.message)
+                    }
+                }
+            }
+        }
+    }
+
     private fun showToast(message: String) {
         toastMessage = message
     }
@@ -986,6 +1160,7 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val KEY_SELECTED_TAB = "selected_tab"
         const val WEB_NAVIGATION_WAIT_MS = 8_000L
+        const val UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000L
         val shareScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

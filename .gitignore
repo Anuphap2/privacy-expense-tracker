@@ -15,3 +15,5 @@ android/local.properties
 android/**/*.jks
 android/**/*.keystore
 android/app/src/main/assets/tessdata/*.traineddata
+android/.kotlin/
+public/downloads/

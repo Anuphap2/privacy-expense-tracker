@@ -1,4 +1,10 @@
 import java.io.File
+import java.util.Properties
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
 
 plugins {
     id("com.android.application")
@@ -14,8 +20,8 @@ android {
         applicationId = "app.slipledger.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.9.2"
+        versionCode = 15
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -29,11 +35,15 @@ android {
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+                ?: localProps.getProperty("releaseStoreFile")
             if (!keystorePath.isNullOrBlank() && File(keystorePath).exists()) {
                 storeFile = File(keystorePath)
                 storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                    ?: localProps.getProperty("releaseStorePassword")
                 keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                    ?: localProps.getProperty("releaseKeyAlias")
                 keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                    ?: localProps.getProperty("releaseKeyPassword")
             }
         }
     }

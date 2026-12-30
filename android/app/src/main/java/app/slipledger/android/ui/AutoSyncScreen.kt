@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.Wallet
 import androidx.compose.material.icons.outlined.WorkOutline
@@ -81,6 +82,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.slipledger.android.BuildConfig
+import app.slipledger.android.data.AppReleaseInfo
 import app.slipledger.android.data.SyncLogEntry
 import app.slipledger.android.data.WatchedFolderItem
 import java.text.NumberFormat
@@ -107,7 +110,11 @@ data class AutoSyncUiState(
     val accountLabel: String? = null,
     val accountProvider: String? = null,
     val webAutoSave: Boolean = true,
-    val isDeletingAll: Boolean = false
+    val isDeletingAll: Boolean = false,
+    val availableUpdate: AppReleaseInfo? = null,
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Float = 0f
 ) {
     val readsBankAlerts: Boolean get() = notificationPermissionGranted && notificationEnabled
 }
@@ -153,6 +160,8 @@ fun AutoSyncScreen(
     onLogout: () -> Unit,
     onSignIn: () -> Unit,
     onRequestIgnoreBattery: () -> Unit,
+    onCheckAppUpdate: () -> Unit,
+    onStartAppUpdate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalDogColors.current
@@ -295,6 +304,56 @@ fun AutoSyncScreen(
                         enabled = !state.isDeletingAll && !state.isScanning,
                         onClick = { confirmDeleteAll = true }
                     )
+                }
+            }
+
+            item {
+                val update = state.availableUpdate
+                SettingsGroup(title = "เวอร์ชันแอป") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SettingRow(
+                            icon = Icons.Outlined.SystemUpdate,
+                            title = if (update != null) {
+                                "มีเวอร์ชันใหม่ v${update.versionName}"
+                            } else {
+                                "DogSearch v${BuildConfig.VERSION_NAME}"
+                            },
+                            detail = when {
+                                state.isDownloadingUpdate ->
+                                    "กำลังดาวน์โหลด ${(state.updateDownloadProgress * 100).toInt()}%"
+                                update != null && update.notes.isNotBlank() ->
+                                    update.notes
+                                update != null ->
+                                    "แตะอัปเดตได้เลย ข้อมูลเดิมอยู่ครบ"
+                                state.isCheckingUpdate ->
+                                    "กำลังตรวจหาเวอร์ชันใหม่"
+                                else ->
+                                    "กดตรวจหาอัปเดตได้โดยไม่ต้องต่อสาย"
+                            },
+                            isWaiting = update != null
+                        ) {
+                            when {
+                                state.isDownloadingUpdate -> Unit
+                                update != null -> RowAction("อัปเดตเลย", onStartAppUpdate)
+                                else -> RowAction(
+                                    label = if (state.isCheckingUpdate) "กำลังเช็ก" else "เช็กอัปเดต",
+                                    onClick = { if (!state.isCheckingUpdate) onCheckAppUpdate() }
+                                )
+                            }
+                        }
+                        if (state.isDownloadingUpdate) {
+                            LinearProgressIndicator(
+                                progress = { state.updateDownloadProgress.coerceIn(0f, 1f) },
+                                color = colors.action,
+                                trackColor = colors.hairline,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                            )
+                        }
+                    }
                 }
             }
         }
