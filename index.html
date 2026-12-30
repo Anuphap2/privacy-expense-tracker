@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#166534" />
     <meta
       name="description"
-      content="บันทึกรายรับ-รายจ่ายส่วนตัว อ่านสลิปธนาคารไทยบนเครื่อง 100% ซิงก์เฉพาะตัวเลขขึ้น Cloudflare D1"
+      content="DogSearch แอพบันทึกรายรับ-รายจ่ายส่วนตัว อ่านสลิปบนเครื่อง 100% ซิงก์เฉพาะตัวเลขขึ้น Cloudflare D1"
     />
-    <title>SlipLedger: บันทึกรายรับรายจ่ายส่วนตัว</title>
+    <title>DogSearch: บันทึกรายรับรายจ่ายส่วนตัว</title>
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
@@ -18,8 +18,17 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      try {
+        var t = localStorage.getItem("dogsearch-theme-v1");
+        if (t !== "light" && t !== "dark") {
+          t = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-[#F7F7F5] text-[#141413] antialiased selection:bg-[#166534]/15 selection:text-[#14532D]">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -34,7 +34,7 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#181816]/45 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--backdrop)] p-0 sm:items-center sm:p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -45,9 +45,9 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-heading"
-        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-xl border border-[#E4E4DE] bg-[#FFFFFF] text-[#181816] shadow-xl sm:rounded-xl"
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-ink)] shadow-xl sm:rounded-xl"
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E4E4DE] bg-[#FFFFFF] px-5 py-3.5">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-3.5">
           <h2 id="modal-heading" className="text-base font-semibold tracking-tight">
             {title}
           </h2>
@@ -55,7 +55,7 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
             type="button"
             onClick={onClose}
             aria-label="ปิดหน้าต่าง"
-            className="-mr-2 flex h-11 w-11 items-center justify-center rounded-lg text-[#66655E] transition-colors hover:bg-[#EFEFEB] hover:text-[#181816]"
+            className="-mr-2 flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>

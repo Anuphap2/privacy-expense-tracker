@@ -36,6 +36,15 @@ class SyncStore private constructor(context: Context) {
     }
 
     @Synchronized
+    fun isDarkTheme(): Boolean =
+        prefs.getBoolean(KEY_DARK_THEME, false)
+
+    @Synchronized
+    fun setDarkTheme(dark: Boolean) {
+        prefs.edit().putBoolean(KEY_DARK_THEME, dark).apply()
+    }
+
+    @Synchronized
     fun isNotificationAutoSyncEnabled(): Boolean =
         prefs.getBoolean(KEY_NOTIF_ENABLED, true)
 
@@ -292,6 +301,7 @@ class SyncStore private constructor(context: Context) {
         const val DEFAULT_API_BASE_URL = "https://privacy-expense-tracker.syncspace-api.workers.dev"
         private const val PREFS_NAME = "slipledger_sync_prefs_v1"
         private const val KEY_API_BASE_URL = "api_base_url"
+        private const val KEY_DARK_THEME = "dark_theme"
         private const val KEY_NOTIF_ENABLED = "notif_auto_sync"
         private const val KEY_FOLDER_ENABLED = "folder_watch_enabled"
         private const val KEY_SINCE_MONTH = "since_month"

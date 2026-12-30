@@ -51,8 +51,8 @@ export function SlipDropzone({
       onDrop={handleDrop}
       className={`rounded-xl border transition-colors ${
         isDragging
-          ? "border-[#166534] bg-[#EDF7F0]"
-          : "border-[#E4E4DE] bg-[#FFFFFF]"
+          ? "border-[var(--accent-text)] bg-[var(--accent-tint)]"
+          : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
       }`}
     >
       <input
@@ -75,19 +75,19 @@ export function SlipDropzone({
       {isProcessing ? (
         <div className="px-4 py-4" aria-live="polite">
           <div className="flex items-center justify-between gap-2 text-sm">
-            <span className="inline-flex items-center gap-2 font-medium text-[#181816]">
-              <Loader2 className="h-4 w-4 animate-spin text-[#166534]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-2 font-medium text-[var(--text-ink)]">
+              <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-text)]" aria-hidden="true" />
               {batchStatusText ? `${batchStatusText} (${progressStage})` : progressStage}
             </span>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-semibold text-[#166534]">
+              <span className="font-mono text-xs font-semibold text-[var(--accent-text)]">
                 {progressPercent}%
               </span>
               {canCancel && onCancel && (
                 <button
                   type="button"
                   onClick={onCancel}
-                  className="inline-flex h-8 items-center rounded-md border border-[#F5C2C7] bg-[#FDF2F2] px-2.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
+                  className="inline-flex h-8 items-center rounded-md border border-[var(--expense)]/40 bg-[var(--expense-tint)] px-2.5 text-xs font-semibold text-[var(--expense-ink)] hover:opacity-90"
                 >
                   หยุด
                 </button>
@@ -100,10 +100,10 @@ export function SlipDropzone({
             aria-valuemax={100}
             aria-valuenow={progressPercent}
             aria-label="ความคืบหน้าการอ่านสลิป"
-            className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFEFEB]"
+            className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]"
           >
             <div
-              className="h-full rounded-full bg-[#166534] transition-[width] duration-150"
+              className="h-full rounded-full bg-[var(--accent-text)] transition-[width] duration-150"
               style={{ width: `${Math.max(6, Math.min(100, progressPercent))}%` }}
             />
           </div>
@@ -113,14 +113,18 @@ export function SlipDropzone({
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#166534] px-5 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#14532D] active:bg-[#0F3F22] sm:w-auto"
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-5 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[var(--accent-hover)] sm:w-auto"
           >
             <ImagePlus className="h-4 w-4" aria-hidden="true" />
             เพิ่มสลิป (อ่านแล้วบันทึกเลย)
           </button>
 
-          <p className="text-center text-xs text-[#66655E] sm:text-right">
-            ลากรูปมาวาง หรือกด <kbd className="rounded border border-[#E4E4DE] bg-[#F6F6F3] px-1.5 py-0.5 font-mono text-[11px] text-[#181816]">Ctrl+V</kbd> วางได้ทันที
+          <p className="text-center text-xs text-[var(--text-muted)] sm:text-right">
+            ลากรูปมาวาง หรือกด{" "}
+            <kbd className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-ink)]">
+              Ctrl+V
+            </kbd>{" "}
+            วางได้ทันที
           </p>
         </div>
       )}

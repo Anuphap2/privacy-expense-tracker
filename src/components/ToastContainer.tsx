@@ -49,7 +49,7 @@ export function ToastContainer({ toasts, avoidBottom = false, onDismiss }: Toast
         role="status"
         onClick={() => onDismiss(latest.id)}
         aria-label={`${latest.title} แตะเพื่อปิด`}
-        className="pointer-events-auto inline-flex min-h-[44px] w-fit max-w-[min(92vw,360px)] items-center gap-2.5 rounded-full border border-[#2E2E2A] bg-[#181816]/95 px-4 py-2 text-left text-xs text-[#FFFFFF] shadow-md backdrop-blur-xs transition-opacity hover:bg-[#181816]"
+        className="pointer-events-auto inline-flex min-h-[44px] w-fit max-w-[min(92vw,360px)] items-center gap-2.5 rounded-full border border-[#332F2A] bg-[#1C1917]/95 px-4 py-2 text-left text-xs text-[#F5F2EB] shadow-md backdrop-blur-xs transition-opacity hover:bg-[#1C1917]"
       >
         <ToastIcon variant={latest.variant} />
         <span className="min-w-0 flex-1 leading-snug">

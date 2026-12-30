@@ -63,13 +63,15 @@ export function EditTransactionModal({
   return (
     <Modal open={Boolean(transaction)} title="แก้ไขรายการ" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#F6F6F3] p-1">
+        <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--bg-canvas)] p-1">
           <button
             type="button"
             onClick={() => setType("expense")}
             aria-pressed={type === "expense"}
             className={`h-10 rounded-md text-sm font-semibold ${
-              type === "expense" ? "bg-[#FFFFFF] text-[#B91C1C] shadow-xs" : "text-[#66655E]"
+              type === "expense"
+                ? "bg-[var(--bg-surface)] text-[var(--expense)] shadow-xs"
+                : "text-[var(--text-muted)]"
             }`}
           >
             รายจ่าย
@@ -79,7 +81,9 @@ export function EditTransactionModal({
             onClick={() => setType("income")}
             aria-pressed={type === "income"}
             className={`h-10 rounded-md text-sm font-semibold ${
-              type === "income" ? "bg-[#FFFFFF] text-[#15803D] shadow-xs" : "text-[#66655E]"
+              type === "income"
+                ? "bg-[var(--bg-surface)] text-[var(--income)] shadow-xs"
+                : "text-[var(--text-muted)]"
             }`}
           >
             รายรับ
@@ -87,7 +91,7 @@ export function EditTransactionModal({
         </div>
 
         <div>
-          <label htmlFor="edit-amount" className="mb-1 block text-xs font-medium text-[#66655E]">
+          <label htmlFor="edit-amount" className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
             จำนวนเงิน (บาท)
           </label>
           <input
@@ -97,12 +101,12 @@ export function EditTransactionModal({
             required
             value={amountText}
             onChange={(e) => setAmountText(e.target.value)}
-            className="h-12 w-full rounded-lg border border-[#E4E4DE] px-3.5 font-mono text-lg font-semibold text-[#181816] focus:border-[#166534] focus:outline-none"
+            className="h-12 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 font-mono text-lg font-semibold text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
           />
         </div>
 
         <div>
-          <span className="mb-1.5 block text-xs font-medium text-[#66655E]">หมวดหมู่</span>
+          <span className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">หมวดหมู่</span>
           <div className="flex flex-wrap gap-1.5">
             {EDIT_CATEGORIES.map((cat) => (
               <button
@@ -112,8 +116,8 @@ export function EditTransactionModal({
                 aria-pressed={category === cat}
                 className={`h-9 rounded-full border px-3 text-xs font-medium ${
                   category === cat
-                    ? "border-[#181816] bg-[#181816] text-[#FFFFFF]"
-                    : "border-[#E4E4DE] bg-[#FFFFFF] text-[#181816]"
+                    ? "border-[var(--pill-bg)] bg-[var(--pill-bg)] text-[var(--pill-ink)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-ink)]"
                 }`}
               >
                 {cat}
@@ -123,7 +127,7 @@ export function EditTransactionModal({
         </div>
 
         <div>
-          <label htmlFor="edit-note" className="mb-1 block text-xs font-medium text-[#66655E]">
+          <label htmlFor="edit-note" className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
             โอนให้ใคร / โน้ต
           </label>
           <input
@@ -132,12 +136,12 @@ export function EditTransactionModal({
             maxLength={300}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className="h-11 w-full rounded-lg border border-[#E4E4DE] px-3 text-sm text-[#181816] focus:border-[#166534] focus:outline-none"
+            className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
           />
         </div>
 
         <div>
-          <label htmlFor="edit-date" className="mb-1 block text-xs font-medium text-[#66655E]">
+          <label htmlFor="edit-date" className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
             วันและเวลา
           </label>
           <input
@@ -146,12 +150,12 @@ export function EditTransactionModal({
             required
             value={dateTimeInput}
             onChange={(e) => setDateTimeInput(e.target.value)}
-            className="h-11 w-full rounded-lg border border-[#E4E4DE] px-3 font-mono text-sm text-[#181816] focus:border-[#166534] focus:outline-none"
+            className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
           />
         </div>
 
         {error && (
-          <p role="alert" className="rounded-lg bg-[#FDF2F2] px-3 py-2 text-sm text-[#991B1B]">
+          <p role="alert" className="rounded-lg bg-[var(--expense-tint)] px-3 py-2 text-sm text-[var(--expense-ink)]">
             {error}
           </p>
         )}
@@ -161,14 +165,14 @@ export function EditTransactionModal({
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="h-11 rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-4 text-sm font-medium text-[#181816] hover:bg-[#F6F6F3]"
+            className="h-11 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 text-sm font-medium text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
           >
             ยกเลิก
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="h-11 rounded-lg bg-[#166534] px-5 text-sm font-semibold text-[#FFFFFF] hover:bg-[#14532D] disabled:opacity-60"
+            className="h-11 rounded-lg bg-[var(--accent)] px-5 text-sm font-semibold text-[#FFFFFF] hover:bg-[var(--accent-hover)] disabled:opacity-60"
           >
             {saving ? "กำลังบันทึก..." : "บันทึก"}
           </button>

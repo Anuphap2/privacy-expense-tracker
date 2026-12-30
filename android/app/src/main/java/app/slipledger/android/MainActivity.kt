@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import androidx.work.WorkInfo
@@ -65,7 +66,7 @@ import app.slipledger.android.ocr.SlipTextParser
 import app.slipledger.android.service.BankNotificationListenerService
 import app.slipledger.android.ui.AutoSyncScreen
 import app.slipledger.android.ui.AutoSyncUiState
-import app.slipledger.android.ui.SlipColors
+import app.slipledger.android.ui.LocalDogColors
 import app.slipledger.android.ui.SlipLedgerTheme
 import app.slipledger.android.ui.WebLedgerScreen
 import app.slipledger.android.worker.SlipFolderScanWorker
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     private var uiState by mutableStateOf(
         AutoSyncUiState(
+            darkTheme = false,
             notificationPermissionGranted = false,
             notificationEnabled = true,
             folderWatchEnabled = true,
@@ -153,7 +155,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingShareIntent(intent)
 
         setContent {
-            SlipLedgerTheme {
+            SlipLedgerTheme(darkTheme = uiState.darkTheme) {
                 MainContent()
             }
         }
@@ -177,6 +179,25 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun MainContent() {
+        val colors = LocalDogColors.current
+
+        LaunchedEffect(uiState.darkTheme) {
+            @Suppress("DEPRECATION")
+            window.statusBarColor = if (uiState.darkTheme) {
+                android.graphics.Color.parseColor("#151412")
+            } else {
+                android.graphics.Color.parseColor("#F8F6F1")
+            }
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = if (uiState.darkTheme) {
+                android.graphics.Color.parseColor("#1F1D1A")
+            } else {
+                android.graphics.Color.parseColor("#FFFFFF")
+            }
+            WindowCompat.getInsetsController(window, window.decorView)
+                .isAppearanceLightStatusBars = !uiState.darkTheme
+        }
+
         // Listen for background sync events cleanly and unregister on dispose
         DisposableEffect(Unit) {
             val receiver = object : BroadcastReceiver() {
@@ -207,12 +228,12 @@ class MainActivity : ComponentActivity() {
         }
 
         Scaffold(
-            containerColor = SlipColors.Canvas,
+            containerColor = colors.canvas,
             bottomBar = {
                 Column {
-                    HorizontalDivider(color = SlipColors.Border)
+                    HorizontalDivider(color = colors.border)
                     NavigationBar(
-                        containerColor = SlipColors.Surface,
+                        containerColor = colors.surface,
                         tonalElevation = 0.dp,
                         modifier = Modifier.height(64.dp)
                     ) {
@@ -233,11 +254,11 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = SlipColors.Forest,
-                                selectedTextColor = SlipColors.Forest,
-                                indicatorColor = SlipColors.ForestTint,
-                                unselectedIconColor = SlipColors.InkSecondary,
-                                unselectedTextColor = SlipColors.InkSecondary
+                                selectedIconColor = colors.forestDark,
+                                selectedTextColor = colors.forestDark,
+                                indicatorColor = colors.forestTint,
+                                unselectedIconColor = colors.inkSecondary,
+                                unselectedTextColor = colors.inkSecondary
                             )
                         )
                         NavigationBarItem(
@@ -260,11 +281,11 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = SlipColors.Forest,
-                                selectedTextColor = SlipColors.Forest,
-                                indicatorColor = SlipColors.ForestTint,
-                                unselectedIconColor = SlipColors.InkSecondary,
-                                unselectedTextColor = SlipColors.InkSecondary
+                                selectedIconColor = colors.forestDark,
+                                selectedTextColor = colors.forestDark,
+                                indicatorColor = colors.forestTint,
+                                unselectedIconColor = colors.inkSecondary,
+                                unselectedTextColor = colors.inkSecondary
                             )
                         )
                     }
@@ -290,11 +311,16 @@ class MainActivity : ComponentActivity() {
 
                 if (selectedTab == 1) {
                     Surface(
-                        color = SlipColors.Canvas,
+                        color = colors.canvas,
                         modifier = Modifier.fillMaxSize()
                     ) {
                         AutoSyncScreen(
                             state = uiState,
+                            onToggleTheme = {
+                                val nextDark = !uiState.darkTheme
+                                store.setDarkTheme(nextDark)
+                                refreshUiState()
+                            },
                             onOpenNotificationSettings = {
                                 runCatching {
                                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -344,8 +370,8 @@ class MainActivity : ComponentActivity() {
                     Surface(
                         onClick = { toastMessage = null },
                         shape = RoundedCornerShape(999.dp),
-                        color = SlipColors.InkPrimary.copy(alpha = 0.95f),
-                        border = BorderStroke(1.dp, Color(0xFF2E2E2A)),
+                        color = Color(0xFF1C1917).copy(alpha = 0.95f),
+                        border = BorderStroke(1.dp, Color(0xFF332F2A)),
                         shadowElevation = 4.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -371,6 +397,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshUiState() {
         uiState = uiState.copy(
+            darkTheme = store.isDarkTheme(),
             notificationPermissionGranted = isNotificationListenerEnabled(),
             notificationEnabled = store.isNotificationAutoSyncEnabled(),
             folderWatchEnabled = store.isFolderWatchEnabled(),

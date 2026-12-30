@@ -19,21 +19,21 @@ export function ConfirmDeleteModal({
     <Modal open={Boolean(transaction)} title="ลบรายการนี้?" onClose={onClose}>
       {transaction && (
         <div className="space-y-4">
-          <div className="rounded-lg bg-[#F6F6F3] p-3.5 text-sm">
+          <div className="rounded-lg bg-[var(--bg-canvas)] p-3.5 text-sm">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[#181816]">
+              <span className="font-semibold text-[var(--text-ink)]">
                 {transaction.note || transaction.category}
               </span>
               <span
                 className={`font-mono font-semibold ${
-                  transaction.type === "income" ? "text-[#15803D]" : "text-[#B91C1C]"
+                  transaction.type === "income" ? "text-[var(--income)]" : "text-[var(--expense)]"
                 }`}
               >
                 {transaction.type === "income" ? "+" : "-"}
                 {formatBaht(transaction.amount)}
               </span>
             </div>
-            <p className="mt-1 font-mono text-xs text-[#66655E]">
+            <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
               {transaction.category} / {formatTransactionDate(transaction.transaction_date)}
             </p>
           </div>
@@ -43,7 +43,7 @@ export function ConfirmDeleteModal({
               type="button"
               onClick={onClose}
               disabled={deleting}
-              className="h-11 rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-4 text-sm font-medium text-[#181816] hover:bg-[#F6F6F3]"
+              className="h-11 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 text-sm font-medium text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
             >
               ยกเลิก
             </button>

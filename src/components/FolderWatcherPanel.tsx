@@ -418,10 +418,10 @@ export function FolderWatcherPanel({
     <Modal open={open} title="โฟลเดอร์สลิป & ตั้งค่า" onClose={onClose}>
       <div className="space-y-5">
         {/* Auto-save toggle */}
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-[#F6F6F3] px-3.5 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--bg-canvas)] px-3.5 py-3">
           <div>
-            <p className="text-sm font-medium text-[#181816]">บันทึกอัตโนมัติหลังอ่านสลิป</p>
-            <p className="text-xs text-[#66655E]">อ่านเสร็จแล้วลงรายการทันที ข้ามสลิปซ้ำให้เอง</p>
+            <p className="text-sm font-medium text-[var(--text-ink)]">บันทึกอัตโนมัติหลังอ่านสลิป</p>
+            <p className="text-xs text-[var(--text-muted)]">อ่านเสร็จแล้วลงรายการทันที ข้ามสลิปซ้ำให้เอง</p>
           </div>
           <button
             type="button"
@@ -429,7 +429,7 @@ export function FolderWatcherPanel({
             aria-checked={autoSave}
             onClick={onToggleAutoSave}
             className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-              autoSave ? "bg-[#166534]" : "bg-[#C9C9C0]"
+              autoSave ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
             }`}
           >
             <span className="sr-only">สลับการบันทึกอัตโนมัติ</span>
@@ -444,9 +444,9 @@ export function FolderWatcherPanel({
         {/* Add folder & start range */}
         <div className="space-y-3">
           <div className="space-y-2">
-            <p className="text-xs font-medium text-[#66655E]">เริ่มอ่านสลิปตั้งแต่</p>
+            <p className="text-xs font-medium text-[var(--text-muted)]">เริ่มอ่านสลิปตั้งแต่</p>
             <div
-              className="grid grid-cols-3 gap-1 rounded-lg bg-[#F6F6F3] p-1"
+              className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-canvas)] p-1"
               role="group"
               aria-label="ช่วงเวลาเริ่มอ่านสลิป"
             >
@@ -456,8 +456,8 @@ export function FolderWatcherPanel({
                 aria-pressed={importMode === "sinceMonth"}
                 className={`h-10 rounded-md text-xs font-semibold transition-colors ${
                   importMode === "sinceMonth"
-                    ? "bg-[#FFFFFF] text-[#181816] shadow-xs"
-                    : "text-[#66655E] hover:text-[#181816]"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-ink)] shadow-xs"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
                 }`}
               >
                 เลือกเดือน
@@ -468,8 +468,8 @@ export function FolderWatcherPanel({
                 aria-pressed={importMode === "today"}
                 className={`h-10 rounded-md text-xs font-semibold transition-colors ${
                   importMode === "today"
-                    ? "bg-[#FFFFFF] text-[#181816] shadow-xs"
-                    : "text-[#66655E] hover:text-[#181816]"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-ink)] shadow-xs"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
                 }`}
               >
                 วันนี้
@@ -480,8 +480,8 @@ export function FolderWatcherPanel({
                 aria-pressed={importMode === "newOnly"}
                 className={`h-10 rounded-md text-xs font-semibold transition-colors ${
                   importMode === "newOnly"
-                    ? "bg-[#FFFFFF] text-[#181816] shadow-xs"
-                    : "text-[#66655E] hover:text-[#181816]"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-ink)] shadow-xs"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
                 }`}
               >
                 เฉพาะรูปใหม่
@@ -489,17 +489,17 @@ export function FolderWatcherPanel({
             </div>
 
             {importMode === "sinceMonth" && (
-              <div className="rounded-lg border border-[#E4E4DE] bg-[#FFFFFF]">
+              <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
                 <div className="flex items-center justify-between px-1.5 py-1">
                   <button
                     type="button"
                     onClick={() => setSinceMonth((prev) => shiftMonthValue(prev, -1))}
                     aria-label="ย้อนไปเดือนก่อนหน้า"
-                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816]"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
                   >
                     <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
-                  <span className="text-sm font-semibold text-[#181816]">
+                  <span className="text-sm font-semibold text-[var(--text-ink)]">
                     ตั้งแต่ {formatMonthLabel(sinceMonth)}
                   </span>
                   <button
@@ -511,13 +511,13 @@ export function FolderWatcherPanel({
                       )
                     }
                     aria-label="เลื่อนไปเดือนถัดไป"
-                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816] disabled:opacity-30"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)] disabled:opacity-30"
                   >
                     <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1 border-t border-[#EFEFEB] p-1.5">
+                <div className="grid grid-cols-3 gap-1 border-t border-[var(--border-subtle)] p-1.5">
                   {[
                     { label: "เดือนนี้", value: currentMonth },
                     { label: "เดือนที่แล้ว", value: prevMonth },
@@ -532,8 +532,8 @@ export function FolderWatcherPanel({
                         aria-pressed={active}
                         className={`h-9 rounded-md text-xs font-medium transition-colors ${
                           active
-                            ? "bg-[#EDF7F0] font-semibold text-[#166534]"
-                            : "text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816]"
+                            ? "bg-[var(--accent-tint)] font-semibold text-[var(--accent-ink)]"
+                            : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
                         }`}
                       >
                         {preset.label}
@@ -544,7 +544,7 @@ export function FolderWatcherPanel({
               </div>
             )}
 
-            <p className="text-xs text-[#66655E]">
+            <p className="text-xs text-[var(--text-muted)]">
               {importMode === "sinceMonth"
                 ? `ข้ามรูปเก่าก่อน ${shortSinceLabel} ให้ทันที ไม่ต้องเสียเวลาอ่านทั้งโฟลเดอร์`
                 : importMode === "today"
@@ -558,7 +558,7 @@ export function FolderWatcherPanel({
               type="button"
               disabled={ocrProcessing || busyPicking}
               onClick={() => void handleAddFolder()}
-              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#166534] px-4 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#14532D] disabled:opacity-50"
+              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
             >
               <FolderPlus className="h-4 w-4" aria-hidden="true" />
               {busyPicking
@@ -583,21 +583,21 @@ export function FolderWatcherPanel({
                 type="button"
                 disabled={ocrProcessing || busyPicking}
                 onClick={() => fallbackInputRef.current?.click()}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#166534] px-4 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#14532D] disabled:opacity-50"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
               >
                 <FolderOpen className="h-4 w-4" aria-hidden="true" />
                 {importMode === "sinceMonth"
                   ? `เลือกโฟลเดอร์ (ตั้งแต่ ${shortSinceLabel})`
                   : "เลือกโฟลเดอร์สลิป"}
               </button>
-              <p className="text-xs leading-relaxed text-[#66655E]">
-                บนมือถือแนะนำติดตั้งแอพลงหน้าจอโฮม แล้วกดแชร์สลิปจากแอพธนาคารส่งเข้า SlipLedger ได้เลย
+              <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                บนมือถือแนะนำติดตั้งแอพ DogSearch แล้วกดแชร์สลิปจากแอพธนาคารส่งเข้าได้เลย
               </p>
             </>
           )}
 
           {scanProgress && (
-            <p className="text-xs text-[#166534]" aria-live="polite">
+            <p className="text-xs text-[var(--accent-text)]" aria-live="polite">
               {scanProgress.phase === "listing"
                 ? `กำลังตรวจรายชื่อไฟล์ (${scanProgress.processed.toLocaleString("th-TH")} รูป)...`
                 : `กำลังคัดสลิป (${scanProgress.processed}/${scanProgress.total})...`}
@@ -607,9 +607,9 @@ export function FolderWatcherPanel({
 
         {/* Saved folders list */}
         {fsApiSupported && !loadingFolders && folders.length > 0 && (
-          <div className="space-y-2 border-t border-[#E4E4DE] pt-4">
-            <p className="text-xs font-medium text-[#66655E]">โฟลเดอร์ที่เฝ้าดูอยู่</p>
-            <ul className="divide-y divide-[#E4E4DE] rounded-lg border border-[#E4E4DE]">
+          <div className="space-y-2 border-t border-[var(--border-hairline)] pt-4">
+            <p className="text-xs font-medium text-[var(--text-muted)]">โฟลเดอร์ที่เฝ้าดูอยู่</p>
+            <ul className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
               {folders.map((folder) => {
                 const perm = permissions[folder.id] ?? "prompt";
                 const isScanning = scanningId === folder.id;
@@ -617,8 +617,8 @@ export function FolderWatcherPanel({
                 return (
                   <li key={folder.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-[#181816]">{folder.label}</p>
-                      <p className="font-mono text-xs text-[#66655E]">
+                      <p className="truncate text-sm font-semibold text-[var(--text-ink)]">{folder.label}</p>
+                      <p className="font-mono text-xs text-[var(--text-muted)]">
                         {folder.lastKnownCount.toLocaleString("th-TH")} รูป
                         {perm === "granted" && folder.autoWatch ? " (กำลังเฝ้าดู)" : ""}
                       </p>
@@ -629,7 +629,7 @@ export function FolderWatcherPanel({
                         <button
                           type="button"
                           onClick={() => void handleGrantPermission(folder)}
-                          className="inline-flex h-10 items-center gap-1 rounded-lg bg-[#FFFBEB] px-3 text-xs font-semibold text-[#92400E]"
+                          className="inline-flex h-10 items-center gap-1 rounded-lg bg-[var(--warn-tint)] px-3 text-xs font-semibold text-[var(--warn)]"
                         >
                           <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
                           อนุญาต
@@ -645,7 +645,7 @@ export function FolderWatcherPanel({
                                 ? `ดึงสลิปวันนี้จาก ${folder.label}`
                                 : `ดึงสลิปตั้งแต่ ${shortSinceLabel} จาก ${folder.label}`
                             }
-                            className="inline-flex h-10 items-center gap-1 rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#181816] hover:bg-[#F6F6F3] disabled:opacity-50"
+                            className="inline-flex h-10 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-ink)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
                           >
                             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
                             {importMode === "today" ? "วันนี้" : `ตั้งแต่ ${shortSinceLabel}`}
@@ -655,7 +655,7 @@ export function FolderWatcherPanel({
                             disabled={isScanning || ocrProcessing}
                             onClick={() => void runFolderScan(folder.id, { silentIfEmpty: false })}
                             aria-label={`เช็กรูปใหม่ใน ${folder.label}`}
-                            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E4E4DE] text-[#181816] hover:bg-[#F6F6F3] disabled:opacity-50"
+                            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--text-ink)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
                           >
                             <RefreshCw
                               className={`h-4 w-4 ${isScanning ? "animate-spin" : ""}`}
@@ -666,7 +666,7 @@ export function FolderWatcherPanel({
                             type="button"
                             onClick={() => void handleToggleWatch(folder)}
                             aria-label={folder.autoWatch ? "หยุดเฝ้าดูชั่วคราว" : "เปิดเฝ้าดู"}
-                            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E4E4DE] text-[#181816] hover:bg-[#F6F6F3]"
+                            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-hairline)] text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
                           >
                             {folder.autoWatch ? (
                               <Pause className="h-4 w-4" aria-hidden="true" />
@@ -680,7 +680,7 @@ export function FolderWatcherPanel({
                         type="button"
                         onClick={() => void handleDeleteFolder(folder)}
                         aria-label={`ลบโฟลเดอร์ ${folder.label}`}
-                        className="flex h-10 w-10 items-center justify-center rounded-lg text-[#991B1B] hover:bg-[#FDF2F2]"
+                        className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--expense-ink)] hover:bg-[var(--expense-tint)]"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>

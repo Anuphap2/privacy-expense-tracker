@@ -2,84 +2,160 @@ package app.slipledger.android.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+data class DogPalette(
+    val canvas: Color,
+    val surface: Color,
+    val border: Color,
+    val borderSubtle: Color,
+    val inkPrimary: Color,
+    val inkSecondary: Color,
+    val forest: Color,
+    val forestDark: Color,
+    val forestTint: Color,
+    val forestText: Color,
+    val expenseRed: Color,
+    val expenseTint: Color,
+    val incomeGreen: Color,
+    val warningAmber: Color,
+    val warningTint: Color,
+    val warningBorder: Color
+)
+
+val DogLightPalette = DogPalette(
+    canvas = Color(0xFFF8F6F1),
+    surface = Color(0xFFFFFFFF),
+    border = Color(0xFFE6E1D6),
+    borderSubtle = Color(0xFFEFECE4),
+    inkPrimary = Color(0xFF1C1917),
+    inkSecondary = Color(0xFF666057),
+    forest = Color(0xFF166534),
+    forestDark = Color(0xFF14532D),
+    forestTint = Color(0xFFECF7EE),
+    forestText = Color(0xFF166534),
+    expenseRed = Color(0xFFB91C1C),
+    expenseTint = Color(0xFFFDF2F2),
+    incomeGreen = Color(0xFF15803D),
+    warningAmber = Color(0xFF92400E),
+    warningTint = Color(0xFFFFFBEB),
+    warningBorder = Color(0xFFFDE68A)
+)
+
+val DogDarkPalette = DogPalette(
+    canvas = Color(0xFF151412),
+    surface = Color(0xFF1F1D1A),
+    border = Color(0xFF332F2A),
+    borderSubtle = Color(0xFF292622),
+    inkPrimary = Color(0xFFF5F2EB),
+    inkSecondary = Color(0xFFADA69A),
+    forest = Color(0xFF166534),
+    forestDark = Color(0xFF86EFAC),
+    forestTint = Color(0xFF142B1D),
+    forestText = Color(0xFF4ADE80),
+    expenseRed = Color(0xFFF87171),
+    expenseTint = Color(0xFF2D1617),
+    incomeGreen = Color(0xFF4ADE80),
+    warningAmber = Color(0xFFFCD34D),
+    warningTint = Color(0xFF2B2111),
+    warningBorder = Color(0xFF78350F)
+)
+
+val LocalDogColors = staticCompositionLocalOf { DogLightPalette }
+
+// Backwards-compatible alias for static references if needed
 object SlipColors {
-    val Canvas = Color(0xFFF6F6F3)
-    val Surface = Color(0xFFFFFFFF)
-    val Border = Color(0xFFE4E4DE)
-    val BorderSubtle = Color(0xFFEFEFEB)
-    val InkPrimary = Color(0xFF181816)
-    val InkSecondary = Color(0xFF66655E)
-    val Forest = Color(0xFF166534)
-    val ForestDark = Color(0xFF14532D)
-    val ForestTint = Color(0xFFEDF7F0)
-    val ExpenseRed = Color(0xFFB91C1C)
-    val ExpenseTint = Color(0xFFFDF2F2)
-    val IncomeGreen = Color(0xFF15803D)
-    val WarningAmber = Color(0xFF92400E)
-    val WarningTint = Color(0xFFFFFBEB)
+    val Canvas = DogLightPalette.canvas
+    val Surface = DogLightPalette.surface
+    val Border = DogLightPalette.border
+    val BorderSubtle = DogLightPalette.borderSubtle
+    val InkPrimary = DogLightPalette.inkPrimary
+    val InkSecondary = DogLightPalette.inkSecondary
+    val Forest = DogLightPalette.forest
+    val ForestDark = DogLightPalette.forestDark
+    val ForestTint = DogLightPalette.forestTint
+    val ExpenseRed = DogLightPalette.expenseRed
+    val IncomeGreen = DogLightPalette.incomeGreen
+    val WarningAmber = DogLightPalette.warningAmber
+    val WarningTint = DogLightPalette.warningTint
 }
 
-private val SlipColorScheme = lightColorScheme(
-    primary = SlipColors.Forest,
-    onPrimary = Color.White,
-    primaryContainer = SlipColors.ForestTint,
-    onPrimaryContainer = SlipColors.ForestDark,
-    background = SlipColors.Canvas,
-    onBackground = SlipColors.InkPrimary,
-    surface = SlipColors.Surface,
-    onSurface = SlipColors.InkPrimary,
-    surfaceVariant = SlipColors.Canvas,
-    onSurfaceVariant = SlipColors.InkSecondary,
-    outline = SlipColors.Border,
-    error = SlipColors.ExpenseRed,
-    onError = Color.White
-)
-
-private val SlipTypography = Typography(
-    titleLarge = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-        color = SlipColors.InkPrimary
-    ),
-    titleMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        color = SlipColors.InkPrimary
-    ),
-    bodyMedium = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        color = SlipColors.InkPrimary
-    ),
-    bodySmall = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 17.sp,
-        color = SlipColors.InkSecondary
-    ),
-    labelMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = SlipColors.InkPrimary
-    )
-)
-
 @Composable
-fun SlipLedgerTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = SlipColorScheme,
-        typography = SlipTypography,
-        content = content
+fun SlipLedgerTheme(
+    darkTheme: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val palette = if (darkTheme) DogDarkPalette else DogLightPalette
+    val scheme = if (darkTheme) {
+        darkColorScheme(
+            primary = palette.forest,
+            onPrimary = Color.White,
+            primaryContainer = palette.forestTint,
+            onPrimaryContainer = palette.forestDark,
+            background = palette.canvas,
+            onBackground = palette.inkPrimary,
+            surface = palette.surface,
+            onSurface = palette.inkPrimary,
+            outline = palette.border,
+            error = palette.expenseRed,
+            onError = Color.White
+        )
+    } else {
+        lightColorScheme(
+            primary = palette.forest,
+            onPrimary = Color.White,
+            primaryContainer = palette.forestTint,
+            onPrimaryContainer = palette.forestDark,
+            background = palette.canvas,
+            onBackground = palette.inkPrimary,
+            surface = palette.surface,
+            onSurface = palette.inkPrimary,
+            outline = palette.border,
+            error = palette.expenseRed,
+            onError = Color.White
+        )
+    }
+
+    val typography = Typography(
+        titleLarge = TextStyle(
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
+            color = palette.inkPrimary
+        ),
+        titleMedium = TextStyle(
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            color = palette.inkPrimary
+        ),
+        bodyMedium = TextStyle(
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = palette.inkPrimary
+        ),
+        bodySmall = TextStyle(
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            color = palette.inkSecondary
+        )
     )
+
+    CompositionLocalProvider(LocalDogColors provides palette) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = typography,
+            content = content
+        )
+    }
 }

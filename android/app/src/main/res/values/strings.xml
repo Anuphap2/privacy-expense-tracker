@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">SlipLedger</string>
-    <string name="notification_service_label">SlipLedger ดักแจ้งเตือนธนาคาร</string>
+    <string name="app_name">DogSearch</string>
+    <string name="notification_service_label">DogSearch ดักแจ้งเตือนธนาคาร</string>
 </resources>

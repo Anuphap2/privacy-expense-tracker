@@ -23,10 +23,11 @@ import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +60,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 data class AutoSyncUiState(
+    val darkTheme: Boolean,
     val notificationPermissionGranted: Boolean,
     val notificationEnabled: Boolean,
     val folderWatchEnabled: Boolean,
@@ -111,6 +113,7 @@ private fun formatBaht(amount: Double): String {
 @Composable
 fun AutoSyncScreen(
     state: AutoSyncUiState,
+    onToggleTheme: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onToggleNotificationSync: (Boolean) -> Unit,
     onPickFolder: () -> Unit,
@@ -121,6 +124,7 @@ fun AutoSyncScreen(
     onRequestIgnoreBattery: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = LocalDogColors.current
     val currentMonth = SyncStore.currentBangkokMonth()
     val prevMonth = FilenameTimestampParser.shiftMonth(currentMonth, -1)
     val threeMonthsAgo = FilenameTimestampParser.shiftMonth(currentMonth, -2)
@@ -131,22 +135,22 @@ fun AutoSyncScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(SlipColors.Canvas),
+            .background(colors.canvas),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Quiet live status summary bar
+        // 1. Brand header + status + Light/Dark theme toggle
         item {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = SlipColors.Surface,
-                border = BorderStroke(1.dp, SlipColors.Border),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -154,40 +158,52 @@ fun AutoSyncScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isAnyBackgroundActive) SlipColors.Forest else SlipColors.InkSecondary
-                                )
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        DogMascotBadge(size = 42.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "DogSearch",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.inkPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isAnyBackgroundActive) colors.forestText else colors.inkSecondary
+                                        )
+                                )
+                            }
                             Text(
                                 text = if (isAnyBackgroundActive) {
-                                    "พร้อมจดอัตโนมัติเบื้องหลัง"
+                                    "พร้อมจดอัตโนมัติเบื้องหลัง · ในเครื่อง 100%"
                                 } else {
-                                    "ยังไม่ได้เปิดระบบอัตโนมัติ"
+                                    "เปิดสิทธิ์ด้านล่างเพื่อให้จดให้อัตโนมัติ"
                                 },
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SlipColors.InkPrimary
-                            )
-                            Text(
-                                text = "อ่านในเครื่อง 100% ส่งเฉพาะตัวเลข",
                                 fontSize = 12.sp,
-                                color = SlipColors.InkSecondary
+                                color = colors.inkSecondary
                             )
                         }
                     }
 
-                    Icon(
-                        imageVector = Icons.Outlined.Shield,
-                        contentDescription = null,
-                        tint = SlipColors.Forest,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    IconButton(
+                        onClick = onToggleTheme,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (state.darkTheme) {
+                                Icons.Outlined.LightMode
+                            } else {
+                                Icons.Outlined.DarkMode
+                            },
+                            contentDescription = if (state.darkTheme) "สลับเป็นธีมสว่าง" else "สลับเป็นธีมมืด",
+                            tint = colors.inkPrimary
+                        )
+                    }
                 }
             }
         }
@@ -196,8 +212,8 @@ fun AutoSyncScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = SlipColors.Surface,
-                border = BorderStroke(1.dp, SlipColors.Border),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -213,7 +229,7 @@ fun AutoSyncScreen(
                             Icon(
                                 imageVector = Icons.Outlined.NotificationsActive,
                                 contentDescription = null,
-                                tint = SlipColors.Forest,
+                                tint = colors.forestText,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
@@ -222,12 +238,12 @@ fun AutoSyncScreen(
                                     text = "ดักแจ้งเตือนธนาคาร",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = SlipColors.InkPrimary
+                                    color = colors.inkPrimary
                                 )
                                 Text(
                                     text = "บันทึกทันทีตอนเงินเข้า-ออก แทบไม่กินแบต",
                                     fontSize = 12.sp,
-                                    color = SlipColors.InkSecondary
+                                    color = colors.inkSecondary
                                 )
                             }
                         }
@@ -238,9 +254,9 @@ fun AutoSyncScreen(
                                 onCheckedChange = onToggleNotificationSync,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
-                                    checkedTrackColor = SlipColors.Forest,
+                                    checkedTrackColor = colors.forest,
                                     uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = Color(0xFFC9C9C0),
+                                    uncheckedTrackColor = colors.border,
                                     uncheckedBorderColor = Color.Transparent
                                 )
                             )
@@ -252,7 +268,7 @@ fun AutoSyncScreen(
                     Text(
                         text = "รองรับ Krungthai NEXT, K PLUS, MAKE, SCB, BBL, KMA, ttb, MyMo, TrueMoney",
                         fontSize = 12.sp,
-                        color = SlipColors.InkSecondary,
+                        color = colors.inkSecondary,
                         lineHeight = 17.sp
                     )
 
@@ -261,7 +277,7 @@ fun AutoSyncScreen(
                         Button(
                             onClick = onOpenNotificationSettings,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = SlipColors.Forest,
+                                containerColor = colors.forest,
                                 contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(8.dp),
@@ -279,7 +295,7 @@ fun AutoSyncScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = if (state.notificationEnabled) SlipColors.ForestTint else SlipColors.Canvas
+                            color = if (state.notificationEnabled) colors.forestTint else colors.canvas
                         ) {
                             Text(
                                 text = if (state.notificationEnabled) {
@@ -289,7 +305,7 @@ fun AutoSyncScreen(
                                 },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = if (state.notificationEnabled) SlipColors.ForestDark else SlipColors.InkSecondary,
+                                color = if (state.notificationEnabled) colors.forestDark else colors.inkSecondary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
@@ -302,8 +318,8 @@ fun AutoSyncScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = SlipColors.Surface,
-                border = BorderStroke(1.dp, SlipColors.Border),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -317,12 +333,12 @@ fun AutoSyncScreen(
                                 text = "เฝ้าโฟลเดอร์สลิปเบื้องหลัง",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = SlipColors.InkPrimary
+                                color = colors.inkPrimary
                             )
                             Text(
                                 text = "อ่าน OCR ในเครื่องเมื่อมีสลิปใหม่ลงโฟลเดอร์",
                                 fontSize = 12.sp,
-                                color = SlipColors.InkSecondary
+                                color = colors.inkSecondary
                             )
                         }
                         Switch(
@@ -330,9 +346,9 @@ fun AutoSyncScreen(
                             onCheckedChange = onToggleFolderWatch,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = SlipColors.Forest,
+                                checkedTrackColor = colors.forest,
                                 uncheckedThumbColor = Color.White,
-                                uncheckedTrackColor = Color(0xFFC9C9C0),
+                                uncheckedTrackColor = colors.border,
                                 uncheckedBorderColor = Color.Transparent
                             )
                         )
@@ -340,19 +356,18 @@ fun AutoSyncScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Start-month selector (matches web app 1:1)
                     Text(
                         text = "เริ่มอ่านสลิปตั้งแต่",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = SlipColors.InkSecondary
+                        color = colors.inkSecondary
                     )
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = SlipColors.Surface,
-                        border = BorderStroke(1.dp, SlipColors.Border),
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column {
@@ -374,7 +389,7 @@ fun AutoSyncScreen(
                                     Icon(
                                         imageVector = Icons.Outlined.ChevronLeft,
                                         contentDescription = "เดือนก่อนหน้า",
-                                        tint = SlipColors.InkSecondary
+                                        tint = colors.inkSecondary
                                     )
                                 }
 
@@ -382,7 +397,7 @@ fun AutoSyncScreen(
                                     text = "ตั้งแต่ ${formatThaiMonthFull(state.sinceMonth)}",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = SlipColors.InkPrimary
+                                    color = colors.inkPrimary
                                 )
 
                                 IconButton(
@@ -400,15 +415,15 @@ fun AutoSyncScreen(
                                         imageVector = Icons.Outlined.ChevronRight,
                                         contentDescription = "เดือนถัดไป",
                                         tint = if (state.sinceMonth < currentMonth) {
-                                            SlipColors.InkSecondary
+                                            colors.inkSecondary
                                         } else {
-                                            SlipColors.Border
+                                            colors.border
                                         }
                                     )
                                 }
                             }
 
-                            HorizontalDivider(color = SlipColors.BorderSubtle)
+                            HorizontalDivider(color = colors.borderSubtle)
 
                             Row(
                                 modifier = Modifier
@@ -429,7 +444,7 @@ fun AutoSyncScreen(
                                             .height(40.dp)
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(
-                                                if (selected) SlipColors.ForestTint else Color.Transparent
+                                                if (selected) colors.forestTint else Color.Transparent
                                             )
                                             .clickable { onChangeSinceMonth(value) }
                                     ) {
@@ -437,7 +452,7 @@ fun AutoSyncScreen(
                                             text = label,
                                             fontSize = 12.sp,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (selected) SlipColors.Forest else SlipColors.InkSecondary
+                                            color = if (selected) colors.forestDark else colors.inkSecondary
                                         )
                                     }
                                 }
@@ -449,12 +464,11 @@ fun AutoSyncScreen(
                     Text(
                         text = "ข้ามรูปเก่าก่อน ${formatThaiMonthShort(state.sinceMonth)} อัตโนมัติ ไม่เปลืองแบต",
                         fontSize = 12.sp,
-                        color = SlipColors.InkSecondary
+                        color = colors.inkSecondary
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Action buttons row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -462,7 +476,7 @@ fun AutoSyncScreen(
                         Button(
                             onClick = onPickFolder,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = SlipColors.Forest,
+                                containerColor = colors.forest,
                                 contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(8.dp),
@@ -488,10 +502,10 @@ fun AutoSyncScreen(
                             OutlinedButton(
                                 enabled = !state.isScanning,
                                 onClick = onScanNow,
-                                border = BorderStroke(1.dp, SlipColors.Border),
+                                border = BorderStroke(1.dp, colors.border),
                                 shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = SlipColors.InkPrimary
+                                    contentColor = colors.inkPrimary
                                 ),
                                 modifier = Modifier.height(48.dp)
                             ) {
@@ -513,8 +527,8 @@ fun AutoSyncScreen(
                     if (state.isScanning) {
                         Spacer(modifier = Modifier.height(10.dp))
                         LinearProgressIndicator(
-                            color = SlipColors.Forest,
-                            trackColor = SlipColors.BorderSubtle,
+                            color = colors.forestText,
+                            trackColor = colors.borderSubtle,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(4.dp)
@@ -525,21 +539,20 @@ fun AutoSyncScreen(
                             Text(
                                 text = state.scanProgressText,
                                 fontSize = 12.sp,
-                                color = SlipColors.Forest
+                                color = colors.forestText
                             )
                         }
                     }
 
-                    // Watched folders list
                     if (state.watchedFolders.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = SlipColors.BorderSubtle)
+                        HorizontalDivider(color = colors.borderSubtle)
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "โฟลเดอร์ที่เฝ้าดูอยู่ (${state.watchedFolders.size})",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = SlipColors.InkSecondary
+                            color = colors.inkSecondary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -548,7 +561,7 @@ fun AutoSyncScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(SlipColors.Canvas)
+                                        .background(colors.canvas)
                                         .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -557,7 +570,7 @@ fun AutoSyncScreen(
                                         text = folder.displayName,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = SlipColors.InkPrimary,
+                                        color = colors.inkPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
@@ -569,7 +582,7 @@ fun AutoSyncScreen(
                                         Icon(
                                             imageVector = Icons.Outlined.DeleteOutline,
                                             contentDescription = "เอาโฟลเดอร์ออก",
-                                            tint = SlipColors.ExpenseRed,
+                                            tint = colors.expenseRed,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -581,13 +594,13 @@ fun AutoSyncScreen(
             }
         }
 
-        // 4. Battery optimization helper (only shown if OS still restricts background work)
+        // 4. Battery optimization helper
         if (!state.batteryOptimizedIgnored) {
             item {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = SlipColors.WarningTint,
-                    border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                    color = colors.warningTint,
+                    border = BorderStroke(1.dp, colors.warningBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -604,7 +617,7 @@ fun AutoSyncScreen(
                             Icon(
                                 imageVector = Icons.Outlined.BatteryChargingFull,
                                 contentDescription = null,
-                                tint = SlipColors.WarningAmber,
+                                tint = colors.warningAmber,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
@@ -613,19 +626,19 @@ fun AutoSyncScreen(
                                     text = "กันระบบปิดแอพเบื้องหลัง",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = SlipColors.WarningAmber
+                                    color = colors.warningAmber
                                 )
                                 Text(
                                     text = "อนุญาตให้จับสลิปได้แม้ปิดหน้าจอ",
                                     fontSize = 12.sp,
-                                    color = SlipColors.WarningAmber
+                                    color = colors.warningAmber
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         OutlinedButton(
                             onClick = onRequestIgnoreBattery,
-                            border = BorderStroke(1.dp, SlipColors.WarningAmber),
+                            border = BorderStroke(1.dp, colors.warningAmber),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.height(44.dp)
@@ -634,7 +647,7 @@ fun AutoSyncScreen(
                                 text = "ตั้งค่า",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = SlipColors.WarningAmber
+                                color = colors.warningAmber
                             )
                         }
                     }
@@ -646,8 +659,8 @@ fun AutoSyncScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(0.dp),
-                color = SlipColors.Surface,
-                border = BorderStroke(1.dp, SlipColors.Border),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
@@ -662,18 +675,18 @@ fun AutoSyncScreen(
                             text = "บันทึกล่าสุดจากเบื้องหลัง",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = SlipColors.InkPrimary
+                            color = colors.inkPrimary
                         )
                         if (state.lastScanMs > 0L) {
                             Text(
                                 text = "ตรวจล่าสุด ${THAI_TIME_FMT.format(Instant.ofEpochMilli(state.lastScanMs))}",
                                 fontSize = 11.sp,
-                                color = SlipColors.InkSecondary
+                                color = colors.inkSecondary
                             )
                         }
                     }
 
-                    HorizontalDivider(color = SlipColors.Border)
+                    HorizontalDivider(color = colors.border)
 
                     if (state.syncLogs.isEmpty()) {
                         Box(
@@ -685,12 +698,12 @@ fun AutoSyncScreen(
                             Text(
                                 text = "ยังไม่มีรายการที่จับได้จากเบื้องหลัง",
                                 fontSize = 13.sp,
-                                color = SlipColors.InkSecondary
+                                color = colors.inkSecondary
                             )
                         }
                     } else {
                         state.syncLogs.take(10).forEachIndexed { idx, entry ->
-                            if (idx > 0) HorizontalDivider(color = SlipColors.BorderSubtle)
+                            if (idx > 0) HorizontalDivider(color = colors.borderSubtle)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -703,7 +716,7 @@ fun AutoSyncScreen(
                                         text = entry.note.ifBlank { entry.category },
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = SlipColors.InkPrimary,
+                                        color = colors.inkPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -713,7 +726,7 @@ fun AutoSyncScreen(
                                     Text(
                                         text = "$sourceLabel · ${entry.category} · $timeLabel",
                                         fontSize = 11.sp,
-                                        color = SlipColors.InkSecondary
+                                        color = colors.inkSecondary
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -723,7 +736,7 @@ fun AutoSyncScreen(
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
-                                    color = if (entry.type == "income") SlipColors.IncomeGreen else SlipColors.ExpenseRed
+                                    color = if (entry.type == "income") colors.incomeGreen else colors.expenseRed
                                 )
                             }
                         }

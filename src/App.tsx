@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FolderSync, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderSync, Moon, Plus, Sun } from "lucide-react";
 import {
   ApiError,
   createTransaction,
@@ -17,6 +17,7 @@ import { consumeSharedSlipsFromCache } from "./lib/shareTarget";
 import { isSupportedSlipImage, normalizeImageFile } from "./lib/folderWatcher";
 import { buildAutoTransactionNote, inferCategoryFromSlip } from "./lib/slipParser";
 import { createSlipOcrSession, prewarmSlipOcr } from "./lib/slipReader";
+import { applyTheme, loadInitialTheme, type ThemeMode } from "./lib/theme";
 import type {
   CreateTransactionInput,
   MonthlySummary,
@@ -24,6 +25,7 @@ import type {
   UpdateTransactionInput,
 } from "./types";
 import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
+import { DogMascot } from "./components/DogMascot";
 import { EditTransactionModal } from "./components/EditTransactionModal";
 import { FolderWatcherPanel } from "./components/FolderWatcherPanel";
 import { QuickEntryModal } from "./components/QuickEntryModal";
@@ -53,6 +55,7 @@ const EMPTY_SUMMARY: MonthlySummary = {
 
 export function App() {
   const [month, setMonth] = useState<string>(() => getCurrentMonthValue());
+  const [theme, setTheme] = useState<ThemeMode>(() => loadInitialTheme());
   const [summary, setSummary] = useState<MonthlySummary>(EMPTY_SUMMARY);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loadingTx, setLoadingTx] = useState(false);
@@ -131,6 +134,14 @@ export function App() {
     } finally {
       setLoadingTx(false);
     }
+  }, []);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   }, []);
 
   useEffect(() => {
@@ -444,23 +455,40 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F6F3] text-[#181816]">
-      <header className="sticky top-0 z-30 border-b border-[#E4E4DE] bg-[#FFFFFF]/95 backdrop-blur-xs">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-ink)] transition-colors">
+      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-xs">
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-2 px-4">
-          <h1 className="text-base font-bold tracking-tight text-[#181816]">SlipLedger</h1>
+          <div className="flex items-center gap-2">
+            <DogMascot mood={ocrProcessing ? "sniffing" : "happy"} size={34} />
+            <h1 className="text-base font-bold tracking-tight text-[var(--text-ink)]">DogSearch</h1>
+          </div>
 
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setFoldersOpen(true)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#181816] transition-colors hover:bg-[#F6F6F3]"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}
+              title={theme === "dark" ? "ธีมสว่าง" : "ธีมมืด"}
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
             >
-              <FolderSync className="h-4 w-4 text-[#66655E]" aria-hidden="true" />
+              {theme === "dark" ? (
+                <Sun className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFoldersOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
+            >
+              <FolderSync className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
               <span>โฟลเดอร์</span>
               {activeFolderCount > 0 && (
                 <span
                   aria-label={`กำลังเฝ้าดู ${activeFolderCount} โฟลเดอร์`}
-                  className="h-2 w-2 rounded-full bg-[#166534]"
+                  className="h-2 w-2 rounded-full bg-[var(--accent-text)]"
                 />
               )}
             </button>
@@ -468,7 +496,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setQuickEntryOpen(true)}
-              className="inline-flex h-10 items-center gap-1 rounded-lg bg-[#181816] px-3 text-xs font-semibold text-[#FFFFFF] transition-colors hover:bg-[#2E2E2A]"
+              className="inline-flex h-10 items-center gap-1 rounded-lg bg-[var(--pill-bg)] px-3 text-xs font-semibold text-[var(--pill-ink)] transition-opacity hover:opacity-90"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>จดเอง</span>
@@ -477,49 +505,54 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-5 pb-16">
+      <main className="mx-auto max-w-3xl space-y-4 px-4 py-5 pb-20">
         {/* Month bar + clean 3-metric summary */}
-        <section aria-label="สรุปยอดเดือนนี้" className="rounded-xl border border-[#E4E4DE] bg-[#FFFFFF]">
-          <div className="flex items-center justify-between border-b border-[#EFEFEB] px-2 py-1.5">
+        <section
+          aria-label="สรุปยอดเดือนนี้"
+          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+        >
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2 py-1.5">
             <button
               type="button"
               onClick={() => setMonth((prev) => shiftMonthValue(prev, -1))}
               aria-label="เดือนก่อนหน้า"
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
             >
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </button>
 
-            <span className="text-sm font-semibold text-[#181816]">{formatMonthLabel(month)}</span>
+            <span className="text-sm font-semibold text-[var(--text-ink)]">
+              {formatMonthLabel(month)}
+            </span>
 
             <button
               type="button"
               onClick={() => setMonth((prev) => shiftMonthValue(prev, 1))}
               aria-label="เดือนถัดไป"
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#66655E] hover:bg-[#F6F6F3] hover:text-[#181816]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-ink)]"
             >
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="grid grid-cols-3 divide-x divide-[#EFEFEB]">
+          <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)]">
             <div className="px-3 py-3.5 sm:px-5 sm:py-4">
-              <p className="text-xs text-[#66655E]">จ่ายไป</p>
-              <p className="mt-1 font-mono text-base font-bold text-[#B91C1C] sm:text-xl">
+              <p className="text-xs text-[var(--text-muted)]">จ่ายไป</p>
+              <p className="mt-1 font-mono text-base font-bold text-[var(--expense)] sm:text-xl">
                 {formatBaht(summary.expense)}
               </p>
             </div>
             <div className="px-3 py-3.5 sm:px-5 sm:py-4">
-              <p className="text-xs text-[#66655E]">รายรับ</p>
-              <p className="mt-1 font-mono text-base font-bold text-[#15803D] sm:text-xl">
+              <p className="text-xs text-[var(--text-muted)]">รายรับ</p>
+              <p className="mt-1 font-mono text-base font-bold text-[var(--income)] sm:text-xl">
                 {formatBaht(summary.income)}
               </p>
             </div>
             <div className="px-3 py-3.5 sm:px-5 sm:py-4">
-              <p className="text-xs text-[#66655E]">คงเหลือ</p>
+              <p className="text-xs text-[var(--text-muted)]">คงเหลือ</p>
               <p
                 className={`mt-1 font-mono text-base font-bold sm:text-xl ${
-                  summary.balance < 0 ? "text-[#B91C1C]" : "text-[#181816]"
+                  summary.balance < 0 ? "text-[var(--expense)]" : "text-[var(--text-ink)]"
                 }`}
               >
                 {summary.balance < 0
@@ -554,8 +587,9 @@ export function App() {
           />
         )}
 
-        {/* Sharp Ledger Table — visible immediately above the fold */}
+        {/* Sharp 7-day / Paginated Sortable Data Table */}
         <TransactionTable
+          month={month}
           transactions={transactions}
           loading={loadingTx}
           error={txError}

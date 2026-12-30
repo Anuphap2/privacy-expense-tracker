@@ -56,6 +56,7 @@ fun WebLedgerScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val colors = LocalDogColors.current
     var loadProgress by remember { mutableIntStateOf(0) }
     var hasError by remember { mutableStateOf(false) }
 
@@ -134,7 +135,7 @@ fun WebLedgerScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(SlipColors.Canvas)
+            .background(colors.canvas)
     ) {
         if (hasError) {
             Column(
@@ -146,8 +147,8 @@ fun WebLedgerScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = SlipColors.Surface,
-                    border = BorderStroke(1.dp, SlipColors.Border),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -155,16 +156,16 @@ fun WebLedgerScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "เชื่อมต่อเว็บ SlipLedger ไม่ได้",
+                            text = "เชื่อมต่อเว็บ DogSearch ไม่ได้",
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
-                            color = SlipColors.InkPrimary
+                            color = colors.inkPrimary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "ตรวจอินเทอร์เน็ตแล้วลองโหลดใหม่อีกครั้ง",
                             fontSize = 13.sp,
-                            color = SlipColors.InkSecondary
+                            color = colors.inkSecondary
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Button(
@@ -173,7 +174,7 @@ fun WebLedgerScreen(
                                 webView.loadUrl(url)
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = SlipColors.Forest,
+                                containerColor = colors.forest,
                                 contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(8.dp),
@@ -192,8 +193,8 @@ fun WebLedgerScreen(
             if (loadProgress in 1..99) {
                 LinearProgressIndicator(
                     progress = { loadProgress / 100f },
-                    color = SlipColors.Forest,
-                    trackColor = SlipColors.BorderSubtle,
+                    color = colors.forestText,
+                    trackColor = colors.borderSubtle,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp)

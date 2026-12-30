@@ -72,15 +72,15 @@ export function QuickEntryModal({
   return (
     <Modal open={open} title="จดรายการใหม่" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#F6F6F3] p-1">
+        <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--bg-canvas)] p-1">
           <button
             type="button"
             onClick={() => setType("expense")}
             aria-pressed={type === "expense"}
             className={`h-10 rounded-md text-sm font-semibold transition-colors ${
               type === "expense"
-                ? "bg-[#FFFFFF] text-[#B91C1C] shadow-xs"
-                : "text-[#66655E] hover:text-[#181816]"
+                ? "bg-[var(--bg-surface)] text-[var(--expense)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
             }`}
           >
             รายจ่าย
@@ -91,8 +91,8 @@ export function QuickEntryModal({
             aria-pressed={type === "income"}
             className={`h-10 rounded-md text-sm font-semibold transition-colors ${
               type === "income"
-                ? "bg-[#FFFFFF] text-[#15803D] shadow-xs"
-                : "text-[#66655E] hover:text-[#181816]"
+                ? "bg-[var(--bg-surface)] text-[var(--income)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
             }`}
           >
             รายรับ
@@ -100,7 +100,7 @@ export function QuickEntryModal({
         </div>
 
         <div>
-          <label htmlFor="quick-amount" className="mb-1.5 block text-xs font-medium text-[#66655E]">
+          <label htmlFor="quick-amount" className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">
             จำนวนเงิน (บาท)
           </label>
           <input
@@ -113,12 +113,12 @@ export function QuickEntryModal({
             onChange={(e) => setAmountText(e.target.value)}
             placeholder="0.00"
             disabled={submitting}
-            className="h-14 w-full rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-4 font-mono text-2xl font-semibold text-[#181816] placeholder:text-[#B4B4AA] focus:border-[#166534] focus:outline-none"
+            className="h-14 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 font-mono text-2xl font-semibold text-[var(--text-ink)] placeholder:text-[var(--text-faint)] focus:border-[var(--accent-text)] focus:bg-[var(--bg-surface)] focus:outline-none"
           />
         </div>
 
         <div>
-          <span className="mb-1.5 block text-xs font-medium text-[#66655E]">หมวดหมู่</span>
+          <span className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">หมวดหมู่</span>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="เลือกหมวดหมู่">
             {QUICK_CATEGORIES.map((cat) => (
               <button
@@ -128,8 +128,8 @@ export function QuickEntryModal({
                 aria-pressed={category === cat}
                 className={`h-10 rounded-full border px-3.5 text-sm font-medium transition-colors ${
                   category === cat
-                    ? "border-[#181816] bg-[#181816] text-[#FFFFFF]"
-                    : "border-[#E4E4DE] bg-[#FFFFFF] text-[#181816] hover:bg-[#F6F6F3]"
+                    ? "border-[var(--pill-bg)] bg-[var(--pill-bg)] text-[var(--pill-ink)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-ink)] hover:bg-[var(--bg-hover)]"
                 }`}
               >
                 {cat}
@@ -139,7 +139,7 @@ export function QuickEntryModal({
         </div>
 
         <div>
-          <label htmlFor="quick-note" className="mb-1.5 block text-xs font-medium text-[#66655E]">
+          <label htmlFor="quick-note" className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]">
             โอนให้ใคร / โน้ต (ไม่บังคับ)
           </label>
           <input
@@ -150,7 +150,7 @@ export function QuickEntryModal({
             onChange={(e) => setNote(e.target.value)}
             placeholder="เช่น กาแฟ, ข้าวเที่ยง"
             disabled={submitting}
-            className="h-11 w-full rounded-lg border border-[#E4E4DE] bg-[#FFFFFF] px-3.5 text-sm text-[#181816] placeholder:text-[#9A9990] focus:border-[#166534] focus:outline-none"
+            className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-faint)] focus:border-[var(--accent-text)] focus:bg-[var(--bg-surface)] focus:outline-none"
           />
         </div>
 
@@ -159,14 +159,14 @@ export function QuickEntryModal({
             <button
               type="button"
               onClick={() => setShowDatePicker(true)}
-              className="inline-flex h-10 items-center gap-1.5 text-xs font-medium text-[#66655E] hover:text-[#181816]"
+              className="inline-flex h-10 items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-ink)]"
             >
               <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
               ใช้วันเวลาตอนนี้ (กดเพื่อเปลี่ยน)
             </button>
           ) : (
             <div>
-              <label htmlFor="quick-date" className="mb-1 block text-xs font-medium text-[#66655E]">
+              <label htmlFor="quick-date" className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
                 วันและเวลา
               </label>
               <input
@@ -175,14 +175,14 @@ export function QuickEntryModal({
                 value={dateTimeInput}
                 onChange={(e) => setDateTimeInput(e.target.value)}
                 disabled={submitting}
-                className="h-11 w-full rounded-lg border border-[#E4E4DE] px-3 font-mono text-sm text-[#181816] focus:border-[#166534] focus:outline-none"
+                className="h-11 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-sm text-[var(--text-ink)] focus:border-[var(--accent-text)] focus:outline-none"
               />
             </div>
           )}
         </div>
 
         {error && (
-          <p role="alert" className="rounded-lg bg-[#FDF2F2] px-3 py-2 text-sm text-[#991B1B]">
+          <p role="alert" className="rounded-lg bg-[var(--expense-tint)] px-3 py-2 text-sm text-[var(--expense-ink)]">
             {error}
           </p>
         )}
@@ -190,7 +190,7 @@ export function QuickEntryModal({
         <button
           type="submit"
           disabled={submitting}
-          className="h-12 w-full rounded-lg bg-[#166534] text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#14532D] disabled:opacity-60"
+          className="h-12 w-full rounded-lg bg-[var(--accent)] text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-60"
         >
           {submitting ? "กำลังบันทึก..." : "บันทึก"}
         </button>

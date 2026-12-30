@@ -1,7 +1,7 @@
 {
-  "name": "SlipLedger: บันทึกรายรับรายจ่ายส่วนตัว",
-  "short_name": "SlipLedger",
-  "description": "แอพบันทึกรายรับรายจ่ายแบบ Local-First อ่านสลิปธนาคารไทยบนเครื่อง 100% ไม่ส่งรูปขึ้นเซิร์ฟเวอร์",
+  "name": "DogSearch: บันทึกรายรับรายจ่ายส่วนตัว",
+  "short_name": "DogSearch",
+  "description": "แอพบันทึกรายรับรายจ่ายส่วนตัว อ่านสลิปในเครื่อง 100% ไม่ส่งรูปขึ้นเซิร์ฟเวอร์",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
