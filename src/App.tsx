@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+} from "react";
 import {
   ChartColumn,
   ChevronLeft,
@@ -62,18 +72,27 @@ import { BalanceHero } from "./components/BalanceHero";
 import { CategoryBreakdown } from "./components/CategoryBreakdown";
 import { BudgetSheet } from "./components/DailyBudgetCard";
 import { DogMascot } from "./components/DogMascot";
-import {
-  FolderWatcherPanel,
-  type PendingPermissionFolder,
-} from "./components/FolderWatcherPanel";
+import type { PendingPermissionFolder } from "./components/FolderWatcherPanel";
 import { LoginScreen } from "./components/LoginScreen";
-import { QuickCategorizeModal, type UndoAssignmentBatch } from "./components/QuickCategorizeModal";
+import type { UndoAssignmentBatch } from "./components/QuickCategorizeModal";
 import { QuickEntryModal } from "./components/QuickEntryModal";
-import { SpendingCharts } from "./components/SpendingCharts";
 import { ToastContainer, type ToastItem, type ToastVariant } from "./components/ToastContainer";
 import { TransactionDetailModal } from "./components/TransactionDetailModal";
 import { TransactionList } from "./components/TransactionList";
-import { VerificationForm, type QueuedSlipItem } from "./components/VerificationForm";
+import type { QueuedSlipItem } from "./components/VerificationForm";
+
+const FolderWatcherPanel = lazy(() =>
+  import("./components/FolderWatcherPanel").then((m) => ({ default: m.FolderWatcherPanel }))
+);
+const QuickCategorizeModal = lazy(() =>
+  import("./components/QuickCategorizeModal").then((m) => ({ default: m.QuickCategorizeModal }))
+);
+const SpendingCharts = lazy(() =>
+  import("./components/SpendingCharts").then((m) => ({ default: m.SpendingCharts }))
+);
+const VerificationForm = lazy(() =>
+  import("./components/VerificationForm").then((m) => ({ default: m.VerificationForm }))
+);
 
 const AUTO_SAVE_STORAGE_KEY = "slipledger-auto-save-v1";
 
@@ -98,7 +117,7 @@ interface EarlyLoad {
   month: string;
   transactions: Promise<TransactionsResponse>;
   budget: Promise<DailyBudgetSnapshot>;
-  analytics: Promise<AnalyticsResponse>;
+  analytics: Promise<AnalyticsResponse> | null;
 }
 
 /**
@@ -112,15 +131,17 @@ function startEarlyLoad(): EarlyLoad | null {
     return null;
   }
   const month = getCurrentMonthValue();
+  const isWideDesktop = typeof window !== "undefined" && window.innerWidth >= 1024;
   const load: EarlyLoad = {
     month,
     transactions: fetchTransactions(month),
     budget: fetchDailyBudget(),
-    analytics: fetchAnalytics(Number.parseInt(month.slice(0, 4), 10), month),
+    // Mobile opens on the ledger tab; defer the annual analytics query until the user opens Summary.
+    analytics: isWideDesktop ? fetchAnalytics(Number.parseInt(month.slice(0, 4), 10), month) : null,
   };
   // The normal load reports any problem
   for (const request of [load.transactions, load.budget, load.analytics]) {
-    request.catch(() => {});
+    request?.catch(() => {});
   }
   return load;
 }
@@ -169,9 +190,11 @@ export function App() {
   const [txError, setTxError] = useState<string | null>(null);
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<string | null>(null);
   const [dailyBudgetSnapshot, setDailyBudgetSnapshot] = useState<DailyBudgetSnapshot | null>(null);
+  const [loadingBudget, setLoadingBudget] = useState(true);
   const [savingBudget, setSavingBudget] = useState(false);
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
-  const [loadingAnalytics, setLoadingAnalytics] = useState(true);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState(false);
 
   const [slipQueue, setSlipQueue] = useState<QueuedSlipItem[]>([]);
   const [autoSave, setAutoSave] = useState<boolean>(() => loadInitialAutoSave());
@@ -185,6 +208,9 @@ export function App() {
 
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const [view, setView] = useState<"home" | "summary">("home");
+  const needsAnalytics = isDesktop || view === "summary";
+  const needsAnalyticsRef = useRef(needsAnalytics);
+  needsAnalyticsRef.current = needsAnalytics;
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [quickEntryOpen, setQuickEntryOpen] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
@@ -200,9 +226,11 @@ export function App() {
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const loadRequestRef = useRef(0);
+  const budgetRequestRef = useRef(0);
   const analyticsRequestRef = useRef(0);
-  /** Months already seen this session, kept in memory only: financial data is never written to disk here. */
+  /** Months and analytics already seen this session, kept in memory only: financial data is never written to disk here. */
   const monthCacheRef = useRef(new Map<string, TransactionsResponse>());
+  const analyticsCacheRef = useRef(new Map<string, AnalyticsResponse>());
   const pendingAssignsRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
   const slipQueueRef = useRef<QueuedSlipItem[]>([]);
@@ -270,6 +298,7 @@ export function App() {
 
   const signOutLocally = useCallback(() => {
     monthCacheRef.current.clear();
+    analyticsCacheRef.current.clear();
     earlyLoad = null;
     rememberSignedIn(false);
     setTransactions([]);
@@ -280,18 +309,51 @@ export function App() {
     setAuthState("unauthenticated");
   }, []);
 
-  const loadBudgetAndAnalytics = useCallback(
-    async (targetYear: number, targetMonth: string, early: EarlyLoad | null = null) => {
+  const loadDailyBudget = useCallback(
+    async (earlyBudget: Promise<DailyBudgetSnapshot> | null = null) => {
+      const requestId = ++budgetRequestRef.current;
+      setLoadingBudget(true);
+      try {
+        const budgetRes = await (earlyBudget ?? fetchDailyBudget());
+        if (requestId !== budgetRequestRef.current) return;
+        setDailyBudgetSnapshot(budgetRes);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          signOutLocally();
+        }
+      } finally {
+        if (requestId === budgetRequestRef.current) {
+          setLoadingBudget(false);
+        }
+      }
+    },
+    [signOutLocally]
+  );
+
+  const loadAnalytics = useCallback(
+    async (
+      targetYear: number,
+      targetMonth: string,
+      options?: { early?: Promise<AnalyticsResponse> | null; force?: boolean }
+    ) => {
+      const cacheKey = `${targetYear}:${targetMonth}`;
+      const cached = options?.force ? undefined : analyticsCacheRef.current.get(cacheKey);
+      if (cached) {
+        setAnalytics(cached);
+        setAnalyticsError(false);
+        setLoadingAnalytics(false);
+        return;
+      }
+
       const requestId = ++analyticsRequestRef.current;
       setLoadingAnalytics(true);
+      setAnalyticsError(false);
       try {
-        const [budgetRes, analyticsRes] = await Promise.all([
-          early?.budget ?? fetchDailyBudget(),
-          early?.analytics ?? fetchAnalytics(targetYear, targetMonth),
-        ]);
+        const analyticsRes = await (options?.early ?? fetchAnalytics(targetYear, targetMonth));
         if (requestId !== analyticsRequestRef.current) return;
-        setDailyBudgetSnapshot(budgetRes);
+        analyticsCacheRef.current.set(cacheKey, analyticsRes);
         setAnalytics(analyticsRes);
+        setAnalyticsError(false);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           signOutLocally();
@@ -299,6 +361,7 @@ export function App() {
           setAnalytics((shown) =>
             shown?.month === targetMonth && shown.year === targetYear ? shown : null
           );
+          setAnalyticsError(true);
         }
       } finally {
         if (requestId === analyticsRequestRef.current) {
@@ -319,7 +382,9 @@ export function App() {
     async (targetMonth: string, silent = false, tellNativeApp = silent) => {
       const requestId = ++loadRequestRef.current;
       const cached = monthCacheRef.current.get(targetMonth);
-      if (!silent) {
+      if (silent) {
+        analyticsCacheRef.current.clear();
+      } else {
         if (cached) showMonth(cached);
         setLoadingTx(!cached);
         setRefreshing(true);
@@ -327,7 +392,13 @@ export function App() {
       }
       const early = earlyLoad?.month === targetMonth ? earlyLoad : null;
       earlyLoad = null;
-      void loadBudgetAndAnalytics(Number.parseInt(targetMonth.slice(0, 4), 10), targetMonth, early);
+      void loadDailyBudget(early?.budget ?? null);
+      if (needsAnalyticsRef.current) {
+        void loadAnalytics(Number.parseInt(targetMonth.slice(0, 4), 10), targetMonth, {
+          early: early?.analytics ?? null,
+          force: silent,
+        });
+      }
 
       try {
         const data = await (early?.transactions ?? fetchTransactions(targetMonth));
@@ -361,7 +432,7 @@ export function App() {
         }
       }
     },
-    [loadBudgetAndAnalytics, pushToast, showMonth, signOutLocally]
+    [loadAnalytics, loadDailyBudget, pushToast, showMonth, signOutLocally]
   );
 
   const handleSaveDailyBudget = useCallback(
@@ -395,9 +466,9 @@ export function App() {
   const handleChangeAnalyticsYear = useCallback(
     (nextYear: number) => {
       setAnalyticsYear(nextYear);
-      void loadBudgetAndAnalytics(nextYear, month);
+      void loadAnalytics(nextYear, month);
     },
-    [loadBudgetAndAnalytics, month]
+    [loadAnalytics, month]
   );
 
   useEffect(() => {
@@ -460,6 +531,7 @@ export function App() {
   }, [authState, loadMonthData, month]);
 
   const handleManualRefresh = useCallback(() => {
+    analyticsCacheRef.current.clear();
     getNativeApp()?.refreshSync?.();
     void loadMonthData(month, false);
   }, [loadMonthData, month]);
@@ -499,6 +571,12 @@ export function App() {
     void loadMonthData(month);
   }, [authState, month, loadMonthData]);
 
+  // Lazy-load analytics when user opens Summary tab on mobile (or resizes to desktop)
+  useEffect(() => {
+    if (authState !== "authenticated" || !needsAnalytics) return;
+    void loadAnalytics(analyticsYear, month);
+  }, [authState, needsAnalytics, analyticsYear, month, loadAnalytics]);
+
   // Prewarm WebAssembly OCR only on desktop browsers; phones & Android WebView load lazily on demand
   // so they never burn ~150MB RAM or stall typing/animations on startup.
   useEffect(() => {
@@ -515,6 +593,7 @@ export function App() {
       const result = await deleteAllTransactions();
       getNativeApp()?.clearLocalSyncCache?.();
       monthCacheRef.current.clear();
+      analyticsCacheRef.current.clear();
       setSelectedTx(null);
       setActiveCategoryFilter(null);
       setTransactions([]);
@@ -847,6 +926,41 @@ export function App() {
     setDuplicateWarning(null);
   }, []);
 
+  const applyLocalMonthMutation = useCallback(
+    (updater: (prev: Transaction[]) => Transaction[]) => {
+      analyticsCacheRef.current.clear();
+      setTransactions((prev) => {
+        const next = updater(prev);
+        let income = 0;
+        let expense = 0;
+        for (const tx of next) {
+          if (tx.type === "income") income += tx.amount;
+          else expense += tx.amount;
+        }
+        const round2 = (n: number) => Math.round(n * 100) / 100;
+        const nextSummary: MonthlySummary = {
+          income: round2(income),
+          expense: round2(expense),
+          balance: round2(income - expense),
+          count: next.length,
+        };
+        setSummary(nextSummary);
+        monthCacheRef.current.set(month, {
+          month,
+          summary: nextSummary,
+          transactions: next,
+        });
+        return next;
+      });
+      void loadDailyBudget();
+      if (needsAnalyticsRef.current) {
+        void loadAnalytics(analyticsYear, month, { force: true });
+      }
+      getNativeApp()?.notifyDataChanged?.();
+    },
+    [analyticsYear, loadAnalytics, loadDailyBudget, month]
+  );
+
   async function handleCreateTransaction(input: CreateTransactionInput): Promise<boolean> {
     setSubmittingForm(true);
     setDuplicateWarning(null);
@@ -864,9 +978,11 @@ export function App() {
 
       const txMonth = getMonthOfIsoDate(created.transaction_date);
       if (txMonth !== month) {
+        monthCacheRef.current.delete(txMonth);
+        analyticsCacheRef.current.clear();
         setMonth(txMonth);
       } else {
-        await loadMonthData(month, true);
+        applyLocalMonthMutation((prev) => [created, ...prev.filter((tx) => tx.id !== created.id)]);
       }
       return true;
     } catch (err) {
@@ -889,10 +1005,16 @@ export function App() {
   async function handleSaveEdit(id: string, input: UpdateTransactionInput) {
     setSavingEdit(true);
     try {
-      await updateTransaction(id, input);
+      const updated = await updateTransaction(id, input);
       setSelectedTx(null);
       pushToast("success", "บันทึกการแก้ไขแล้ว");
-      await loadMonthData(month, true);
+      const nextMonth = getMonthOfIsoDate(updated.transaction_date);
+      if (nextMonth !== month) {
+        monthCacheRef.current.delete(nextMonth);
+        applyLocalMonthMutation((prev) => prev.filter((tx) => tx.id !== id));
+      } else {
+        applyLocalMonthMutation((prev) => prev.map((tx) => (tx.id === id ? updated : tx)));
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         signOutLocally();
@@ -910,7 +1032,7 @@ export function App() {
       await deleteTransaction(id);
       setSelectedTx(null);
       pushToast("success", "ลบรายการแล้ว");
-      await loadMonthData(month, true);
+      applyLocalMonthMutation((prev) => prev.filter((tx) => tx.id !== id));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         signOutLocally();
@@ -1131,7 +1253,7 @@ export function App() {
       snapshot={dailyBudgetSnapshot}
       view={!isDesktop && view === "summary" ? "month" : "today"}
       loading={loadingTx}
-      loadingBudget={loadingAnalytics}
+      loadingBudget={loadingBudget}
       unavailable={txError !== null}
       ocrProcessing={ocrProcessing}
       onEditBudget={() => setBudgetOpen(true)}
@@ -1216,15 +1338,17 @@ export function App() {
     <>
       {notices}
       {activeSlip && (
-        <VerificationForm
-          activeSlip={activeSlip}
-          queueCount={slipQueue.length}
-          submitting={submittingForm}
-          duplicateWarning={duplicateWarning}
-          onSubmit={handleCreateTransaction}
-          onSkipSlip={removeHeadSlip}
-          onClearAllSlips={clearAllSlips}
-        />
+        <Suspense fallback={null}>
+          <VerificationForm
+            activeSlip={activeSlip}
+            queueCount={slipQueue.length}
+            submitting={submittingForm}
+            duplicateWarning={duplicateWarning}
+            onSubmit={handleCreateTransaction}
+            onSkipSlip={removeHeadSlip}
+            onClearAllSlips={clearAllSlips}
+          />
+        </Suspense>
       )}
       <TransactionList
         key={month}
@@ -1244,14 +1368,14 @@ export function App() {
 
   const retryInsights = () => {
     if (txError === null) {
-      void loadBudgetAndAnalytics(analyticsYear, month);
+      void loadAnalytics(analyticsYear, month, { force: true });
       return;
     }
     setAnalyticsYear(Number.parseInt(month.slice(0, 4), 10));
     void loadMonthData(month);
   };
 
-  const insights = !loadingAnalytics && analytics === null ? (
+  const insights = analyticsError && !loadingAnalytics && analytics === null ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 py-12 text-center">
       <DogMascot mood="worried" size={72} />
       <p className="text-[17px] font-semibold">โหลดสรุปไม่ได้</p>
@@ -1262,15 +1386,17 @@ export function App() {
     </div>
   ) : (
     <div className="space-y-6">
-      <SpendingCharts
-        analytics={analytics}
-        loading={loadingAnalytics}
-        dailyBudget={dailyBudgetSnapshot?.daily_budget ?? null}
-        selectedYear={analyticsYear}
-        selectedMonth={month}
-        onChangeYear={handleChangeAnalyticsYear}
-        onSelectMonth={setMonth}
-      />
+      <Suspense fallback={<div className="h-56 animate-pulse rounded-2xl bg-[var(--bg-subtle)]" />}>
+        <SpendingCharts
+          analytics={analytics}
+          loading={loadingAnalytics || analytics === null}
+          dailyBudget={dailyBudgetSnapshot?.daily_budget ?? null}
+          selectedYear={analyticsYear}
+          selectedMonth={month}
+          onChangeYear={handleChangeAnalyticsYear}
+          onSelectMonth={setMonth}
+        />
+      </Suspense>
       <CategoryBreakdown
         month={month}
         transactions={transactions}
@@ -1474,8 +1600,8 @@ export function App() {
 
           <nav
             aria-label="เมนูหลัก"
-            style={{ boxShadow: "var(--nav-shadow)", backgroundColor: "var(--nav-surface)" }}
-            className="fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t border-[var(--border-hairline)] pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
+            style={{ boxShadow: "var(--nav-shadow)" }}
+            className="fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
           >
             <div
               className={`mx-auto grid max-w-lg items-end px-2 pt-2 pb-2 ${
@@ -1557,62 +1683,72 @@ export function App() {
         </>
       )}
 
-      <BudgetSheet
-        open={budgetOpen}
-        dailyBudget={dailyBudgetSnapshot?.daily_budget ?? null}
-        saving={savingBudget}
-        onClose={() => setBudgetOpen(false)}
-        onSaveBudget={handleSaveDailyBudget}
-      />
+      <Suspense fallback={null}>
+        {budgetOpen && (
+          <BudgetSheet
+            open={budgetOpen}
+            dailyBudget={dailyBudgetSnapshot?.daily_budget ?? null}
+            saving={savingBudget}
+            onClose={() => setBudgetOpen(false)}
+            onSaveBudget={handleSaveDailyBudget}
+          />
+        )}
 
-      <QuickEntryModal
-        open={quickEntryOpen}
-        submitting={submittingForm}
-        onClose={() => setQuickEntryOpen(false)}
-        onSubmit={handleCreateTransaction}
-      />
+        {quickEntryOpen && (
+          <QuickEntryModal
+            open={quickEntryOpen}
+            submitting={submittingForm}
+            onClose={() => setQuickEntryOpen(false)}
+            onSubmit={handleCreateTransaction}
+          />
+        )}
 
-      <QuickCategorizeModal
-        open={quickCategorizeOpen}
-        uncategorizedItems={uncategorizedItems}
-        onClose={() => setQuickCategorizeOpen(false)}
-        onAssignCategory={(ids, category) => void handleQuickAssignCategory(ids, category)}
-        onUndoAssignment={(batch) => void handleUndoQuickAssign(batch)}
-        onEditTransaction={(tx) => setSelectedTx(tx)}
-      />
+        {quickCategorizeOpen && (
+          <QuickCategorizeModal
+            open={quickCategorizeOpen}
+            uncategorizedItems={uncategorizedItems}
+            onClose={() => setQuickCategorizeOpen(false)}
+            onAssignCategory={(ids, category) => void handleQuickAssignCategory(ids, category)}
+            onUndoAssignment={(batch) => void handleUndoQuickAssign(batch)}
+            onEditTransaction={(tx) => setSelectedTx(tx)}
+          />
+        )}
 
-      {!nativeApp && (
-        <FolderWatcherPanel
-          open={foldersOpen}
-          onClose={() => setFoldersOpen(false)}
-          user={authUser}
-          onUserUpdated={setAuthUser}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          onDeleteAllTransactions={handleDeleteAllTransactions}
-          deletingAll={deletingAll}
-          onLogout={() => void handleLogout()}
-          ocrProcessing={ocrProcessing}
-          autoSave={autoSave}
-          onToggleAutoSave={toggleAutoSave}
-          onActiveCountChange={setActiveFolderCount}
-          onPendingPermissionChange={setPendingFolders}
-          reconnectTrigger={folderReconnectTrigger}
-          onNewSlipsDetected={handleFilesSelected}
-          onExportCsv={handleExportCsv}
-          canExportCsv={transactions.length > 0}
-          onNotify={pushToast}
-        />
-      )}
+        {!nativeApp && (
+          <FolderWatcherPanel
+            open={foldersOpen}
+            onClose={() => setFoldersOpen(false)}
+            user={authUser}
+            onUserUpdated={setAuthUser}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onDeleteAllTransactions={handleDeleteAllTransactions}
+            deletingAll={deletingAll}
+            onLogout={() => void handleLogout()}
+            ocrProcessing={ocrProcessing}
+            autoSave={autoSave}
+            onToggleAutoSave={toggleAutoSave}
+            onActiveCountChange={setActiveFolderCount}
+            onPendingPermissionChange={setPendingFolders}
+            reconnectTrigger={folderReconnectTrigger}
+            onNewSlipsDetected={handleFilesSelected}
+            onExportCsv={handleExportCsv}
+            canExportCsv={transactions.length > 0}
+            onNotify={pushToast}
+          />
+        )}
 
-      <TransactionDetailModal
-        transaction={selectedTx}
-        saving={savingEdit}
-        deleting={deletingTx}
-        onClose={() => setSelectedTx(null)}
-        onSave={handleSaveEdit}
-        onDelete={handleDeleteTransaction}
-      />
+        {selectedTx && (
+          <TransactionDetailModal
+            transaction={selectedTx}
+            saving={savingEdit}
+            deleting={deletingTx}
+            onClose={() => setSelectedTx(null)}
+            onSave={handleSaveEdit}
+            onDelete={handleDeleteTransaction}
+          />
+        )}
+      </Suspense>
 
       <ToastContainer
         toasts={toasts}

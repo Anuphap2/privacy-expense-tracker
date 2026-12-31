@@ -65,7 +65,7 @@ const TransactionRow = memo(function TransactionRow({ tx, showDate, onSelect }: 
   const time = showDate ? formatTransactionDate(tx.transaction_date) : formatTimeOnly(tx.transaction_date);
 
   return (
-    <li>
+    <li className="[content-visibility:auto] [contain-intrinsic-size:auto_64px]">
       <button
         type="button"
         onClick={() => onSelect(tx)}
@@ -93,7 +93,7 @@ const TransactionRow = memo(function TransactionRow({ tx, showDate, onSelect }: 
   );
 });
 
-export function TransactionList({
+export const TransactionList = memo(function TransactionList({
   transactions,
   loading,
   error,
@@ -466,4 +466,4 @@ export function TransactionList({
       </Modal>
     </section>
   );
-}
+});

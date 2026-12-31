@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
 import type { AppBindings } from "./auth";
@@ -86,6 +88,36 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
                 r.transaction_date <= end
             );
             return { results: results as T[] };
+          }
+          if (sql.includes("strftime('%Y-%m', datetime(transaction_date, '+7 hours'))")) {
+            const [userId, start, end] = bindings as [string, string, string];
+            const map = new Map<string, { bucket: string; income: number; expense: number; count: number }>();
+            for (const r of rows) {
+              if (r.user_id !== userId || r.transaction_date < start || r.transaction_date >= end) continue;
+              const bkk = new Date(new Date(r.transaction_date).getTime() + 7 * 60 * 60 * 1000);
+              const bucket = `${bkk.getUTCFullYear()}-${String(bkk.getUTCMonth() + 1).padStart(2, "0")}`;
+              const entry = map.get(bucket) ?? { bucket, income: 0, expense: 0, count: 0 };
+              if (r.type === "income") entry.income += r.amount;
+              else entry.expense += r.amount;
+              entry.count += 1;
+              map.set(bucket, entry);
+            }
+            return { results: Array.from(map.values()) as T[] };
+          }
+          if (sql.includes("strftime('%Y-%m-%d', datetime(transaction_date, '+7 hours'))")) {
+            const [userId, start, end] = bindings as [string, string, string];
+            const map = new Map<string, { bucket: string; income: number; expense: number; count: number }>();
+            for (const r of rows) {
+              if (r.user_id !== userId || r.transaction_date < start || r.transaction_date >= end) continue;
+              const bkk = new Date(new Date(r.transaction_date).getTime() + 7 * 60 * 60 * 1000);
+              const bucket = `${bkk.getUTCFullYear()}-${String(bkk.getUTCMonth() + 1).padStart(2, "0")}-${String(bkk.getUTCDate()).padStart(2, "0")}`;
+              const entry = map.get(bucket) ?? { bucket, income: 0, expense: 0, count: 0 };
+              if (r.type === "income") entry.income += r.amount;
+              else entry.expense += r.amount;
+              entry.count += 1;
+              map.set(bucket, entry);
+            }
+            return { results: Array.from(map.values()) as T[] };
           }
           if (sql.includes("WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?")) {
             const [userId, start, end] = bindings as [string, string, string];
@@ -623,5 +655,53 @@ describe("GET /api/transactions/analytics", () => {
     expect(body.monthly[11]).toMatchObject({ month: "2026-12", income: 0, expense: 230 });
     expect(body.daily).toHaveLength(31);
     expect(body.daily[29]).toMatchObject({ day: 30, expense: 230 });
+  });
+
+  it("executes SQL GROUP BY accurately against real SQLite across UTC midnight", async () => {
+    const sqlite = new DatabaseSync(":memory:");
+    for (const file of [
+      "0001_init.sql",
+      "0002_login_attempts_and_category_confirmed.sql",
+      "0003_transaction_source.sql",
+      "0004_app_settings.sql",
+      "0005_multi_user_auth.sql",
+    ]) {
+      sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
+    }
+    const insert = sqlite.prepare(
+      `INSERT INTO transactions (id, user_id, amount, type, category, transaction_date)
+       VALUES (?, ?, ?, ?, 'อาหาร', ?)`
+    );
+    // 2026-12-30T17:30:00.000Z === 2026-12-31 00:30+07 (Bangkok day 31)
+    insert.run("t1", "owner", 120.5, "expense", "2026-12-30T17:30:00.000Z");
+    insert.run("t2", "owner", 500, "income", "2026-01-01T00:00:00.000Z");
+    insert.run("t3", "other", 9999, "expense", "2026-12-30T17:30:00.000Z");
+
+    const db = {
+      prepare(sql: string) {
+        let bindings: (string | number | null)[] = [];
+        const stmt = {
+          bind(...args: (string | number | null)[]) {
+            bindings = args;
+            return stmt;
+          },
+          async all<T>() {
+            return { results: sqlite.prepare(sql).all(...bindings) as T[] };
+          },
+        };
+        return stmt;
+      },
+    } as unknown as D1Database;
+
+    const app = createMountedApp();
+    const res = await app.request("/analytics?year=2026&month=2026-12", { method: "GET" }, { DB: db } as Env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      yearSummary: { income: number; expense: number; count: number };
+      daily: Array<{ day: number; expense: number }>;
+    };
+    expect(body.yearSummary).toMatchObject({ income: 500, expense: 120.5, count: 2 });
+    expect(body.daily[29]).toMatchObject({ day: 30, expense: 0 });
+    expect(body.daily[30]).toMatchObject({ day: 31, expense: 120.5 });
   });
 });

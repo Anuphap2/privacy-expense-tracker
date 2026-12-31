@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import {
   isUncategorizedExpense,
   UNCATEGORIZED_FILTER,
@@ -16,7 +16,7 @@ interface CategoryBreakdownProps {
   onOpenQuickCategorize?: () => void;
 }
 
-export function CategoryBreakdown({
+export const CategoryBreakdown = memo(function CategoryBreakdown({
   month,
   transactions,
   activeCategory,
@@ -112,4 +112,4 @@ export function CategoryBreakdown({
       </ul>
     </section>
   );
-}
+});

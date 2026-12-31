@@ -141,6 +141,8 @@ class MainActivity : ComponentActivity() {
     private var newlyAddedFolderName by mutableStateOf<String?>(null)
     private var updateBannerDismissed by mutableStateOf(false)
     private var lastUpdateCheckMs = 0L
+    private var lastResumeQuickCheckMs = 0L
+    private var backgroundWatchArmed = false
     private var pendingInstallApk: File? = null
     private var pendingWebFileCallback: ValueCallback<Array<Uri>>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -292,11 +294,20 @@ class MainActivity : ComponentActivity() {
             lastWebSyncMs = latestSync
             webRefreshToken++
         }
+        val now = System.currentTimeMillis()
         if (store.getWatchedFolders().isNotEmpty()) {
-            SlipWorkScheduler.scheduleBackgroundWatch(this)
-            SlipWorkScheduler.enqueueQuickNewCheck(this)
+            if (!backgroundWatchArmed) {
+                SlipWorkScheduler.scheduleBackgroundWatch(this)
+                backgroundWatchArmed = true
+            }
+            if (now - lastResumeQuickCheckMs >= RESUME_SCAN_COOLDOWN_MS) {
+                lastResumeQuickCheckMs = now
+                SlipWorkScheduler.enqueueQuickNewCheck(this)
+            }
+        } else {
+            backgroundWatchArmed = false
         }
-        WidgetUpdater.refreshAllAsync(this)
+        WidgetUpdater.refreshAllAsync(this, force = false)
 
         // If the user just returned from granting "Install unknown apps", resume installing right away
         val pendingApk = pendingInstallApk
@@ -304,7 +315,7 @@ class MainActivity : ComponentActivity() {
             pendingInstallApk = null
             runCatching { AppUpdater.launchInstaller(this, pendingApk) }
                 .onFailure { showToast("เปิดหน้าติดตั้งไม่สำเร็จ") }
-        } else if (System.currentTimeMillis() - lastUpdateCheckMs >= UPDATE_CHECK_INTERVAL_MS) {
+        } else if (now - lastUpdateCheckMs >= UPDATE_CHECK_INTERVAL_MS) {
             checkForAppUpdate(silent = true)
         }
     }
@@ -1230,6 +1241,7 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val KEY_SELECTED_TAB = "selected_tab"
         const val WEB_NAVIGATION_WAIT_MS = 8_000L
+        const val RESUME_SCAN_COOLDOWN_MS = 30_000L
         const val UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000L
         val shareScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }

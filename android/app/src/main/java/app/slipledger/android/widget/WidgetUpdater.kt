@@ -18,14 +18,19 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** Coordinates fetching fresh budget + monthly totals once and rendering both DogSearch widgets. */
 object WidgetUpdater {
 
     private const val STALE_AFTER_MS = 3 * 60 * 60 * 1000L
+    private const val MIN_REFRESH_INTERVAL_MS = 30_000L
     const val ACTION_REFRESH_WIDGETS = "app.slipledger.android.ACTION_REFRESH_WIDGETS"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshInFlight = AtomicBoolean(false)
+    private val lastRefreshMs = AtomicLong(0L)
     private val BANGKOK_ZONE = ZoneId.of("Asia/Bangkok")
     private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm", Locale.US).withZone(BANGKOK_ZONE)
     private val THAI_SHORT_MONTHS = listOf(
@@ -90,11 +95,27 @@ object WidgetUpdater {
         return budgetIds.isNotEmpty() || monthlyIds.isNotEmpty()
     }
 
-    /** Immediately paints cached values, then fetches fresh server summary and repaints both widgets. */
-    fun refreshAllAsync(context: Context, onComplete: (() -> Unit)? = null) {
+    /**
+     * Immediately paints cached values, then fetches fresh server summary and repaints both widgets.
+     * Pass `force = false` on frequent lifecycle callbacks (like onResume) to honor the cooldown.
+     */
+    fun refreshAllAsync(
+        context: Context,
+        force: Boolean = true,
+        onComplete: (() -> Unit)? = null
+    ) {
         val appContext = context.applicationContext
         renderAllFromCache(appContext)
         if (!hasAnyWidgets(appContext)) {
+            onComplete?.invoke()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!force && now - lastRefreshMs.get() < MIN_REFRESH_INTERVAL_MS) {
+            onComplete?.invoke()
+            return
+        }
+        if (!refreshInFlight.compareAndSet(false, true)) {
             onComplete?.invoke()
             return
         }
@@ -104,9 +125,11 @@ object WidgetUpdater {
                 val fresh = SlipLedgerApi.fetchWidgetSummary(store)
                 if (fresh != null) {
                     store.saveWidgetSummary(fresh)
+                    lastRefreshMs.set(System.currentTimeMillis())
                 }
                 renderAllFromCache(appContext)
             } finally {
+                refreshInFlight.set(false)
                 onComplete?.invoke()
             }
         }

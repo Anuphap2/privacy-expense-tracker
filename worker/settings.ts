@@ -37,19 +37,6 @@ function parseDailyBudget(raw: unknown): number | null | "invalid" {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 async function buildDailyBudgetSnapshot(db: D1Database, userId: string) {
-  const settingRow = await db
-    .prepare(`SELECT value FROM app_settings WHERE user_id = ? AND key = ? LIMIT 1`)
-    .bind(userId, DAILY_BUDGET_KEY)
-    .first<{ value: string }>();
-
-  let dailyBudget: number | null = null;
-  if (settingRow?.value) {
-    const parsed = Number.parseFloat(settingRow.value);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      dailyBudget = round2(parsed);
-    }
-  }
-
   const { todayDate, startUtc, endUtc } = getBangkokTodayRangeUtc();
   const currentMonth = todayDate.slice(0, 7);
   const [yStr, mStr] = currentMonth.split("-");
@@ -60,40 +47,59 @@ async function buildDailyBudgetSnapshot(db: D1Database, userId: string) {
   const monthStartUtc = new Date(`${currentMonth}-01T00:00:00+07:00`).toISOString();
   const monthEndUtc = new Date(`${nextY}-${String(nextM).padStart(2, "0")}-01T00:00:00+07:00`).toISOString();
 
-  // Single month query feeds BOTH today's budget widget and the monthly summary widget
-  const { results } = await db
-    .prepare(
-      `SELECT amount, type, transaction_date FROM transactions
-       WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?`
-    )
-    .bind(userId, monthStartUtc, monthEndUtc)
-    .all<{ amount: number; type: "income" | "expense"; transaction_date: string }>();
+  // Single SQL aggregate query feeds BOTH today's budget widget and the monthly summary widget
+  const [settingRow, totals] = await Promise.all([
+    db
+      .prepare(`SELECT value FROM app_settings WHERE user_id = ? AND key = ? LIMIT 1`)
+      .bind(userId, DAILY_BUDGET_KEY)
+      .first<{ value: string }>(),
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS month_income,
+           COALESCE(SUM(CASE WHEN type != 'income' THEN amount ELSE 0 END), 0) AS month_expense,
+           COUNT(*) AS month_count,
+           COALESCE(SUM(CASE WHEN transaction_date >= ? AND transaction_date < ? AND type = 'income' THEN amount ELSE 0 END), 0) AS today_income,
+           COALESCE(SUM(CASE WHEN transaction_date >= ? AND transaction_date < ? AND type != 'income' THEN amount ELSE 0 END), 0) AS today_expense,
+           COALESCE(SUM(CASE WHEN transaction_date >= ? AND transaction_date < ? THEN 1 ELSE 0 END), 0) AS today_count
+         FROM transactions
+         WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?`
+      )
+      .bind(
+        startUtc,
+        endUtc,
+        startUtc,
+        endUtc,
+        startUtc,
+        endUtc,
+        userId,
+        monthStartUtc,
+        monthEndUtc
+      )
+      .first<{
+        month_income: number;
+        month_expense: number;
+        month_count: number;
+        today_income: number;
+        today_expense: number;
+        today_count: number;
+      }>(),
+  ]);
 
-  let todayExpense = 0;
-  let todayIncome = 0;
-  let todayCount = 0;
-  let monthExpense = 0;
-  let monthIncome = 0;
-  for (const row of results) {
-    if (row.type === "income") {
-      monthIncome += row.amount;
-    } else {
-      monthExpense += row.amount;
-    }
-    if (row.transaction_date >= startUtc && row.transaction_date < endUtc) {
-      todayCount += 1;
-      if (row.type === "income") {
-        todayIncome += row.amount;
-      } else {
-        todayExpense += row.amount;
-      }
+  let dailyBudget: number | null = null;
+  if (settingRow?.value) {
+    const parsed = Number.parseFloat(settingRow.value);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      dailyBudget = round2(parsed);
     }
   }
 
-  const roundedTodayExpense = round2(todayExpense);
-  const roundedTodayIncome = round2(todayIncome);
-  const roundedMonthExpense = round2(monthExpense);
-  const roundedMonthIncome = round2(monthIncome);
+  const roundedTodayExpense = round2(Number(totals?.today_expense ?? 0));
+  const roundedTodayIncome = round2(Number(totals?.today_income ?? 0));
+  const todayCount = Number(totals?.today_count ?? 0);
+  const roundedMonthExpense = round2(Number(totals?.month_expense ?? 0));
+  const roundedMonthIncome = round2(Number(totals?.month_income ?? 0));
+  const monthCount = Number(totals?.month_count ?? 0);
   const remainingToday = dailyBudget !== null ? round2(dailyBudget - roundedTodayExpense) : null;
 
   return {
@@ -107,7 +113,7 @@ async function buildDailyBudgetSnapshot(db: D1Database, userId: string) {
     month_expense: roundedMonthExpense,
     month_income: roundedMonthIncome,
     month_balance: round2(roundedMonthIncome - roundedMonthExpense),
-    month_count: results.length,
+    month_count: monthCount,
   };
 }
 

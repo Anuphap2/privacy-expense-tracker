@@ -443,13 +443,12 @@
   }
 
   .sheet-backdrop {
-    animation: fade-in 120ms ease-out;
+    animation: fade-in 100ms ease-out;
   }
   .sheet {
     box-shadow: var(--sheet-shadow);
     contain: layout style;
-    will-change: transform;
-    animation: sheet-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: sheet-in 120ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .skeleton {
@@ -466,7 +465,8 @@
 }
 @keyframes sheet-in {
   from {
-    transform: translateY(20px);
+    opacity: 0;
+    transform: translateY(12px);
   }
 }
 @keyframes breathe {

@@ -99,17 +99,6 @@ function getBangkokYearRangeUtc(yearParam: string): { year: number; startUtc: st
   };
 }
 
-function toBangkokDateParts(isoDate: string): { year: number; month: number; day: number } | null {
-  const parsed = new Date(isoDate);
-  if (Number.isNaN(parsed.getTime())) return null;
-  const bangkok = new Date(parsed.getTime() + 7 * 60 * 60 * 1000);
-  return {
-    year: bangkok.getUTCFullYear(),
-    month: bangkok.getUTCMonth() + 1,
-    day: bangkok.getUTCDate(),
-  };
-}
-
 function getBangkokMonthRangeUtc(monthParam: string): { startUtc: string; endUtc: string } | null {
   const match = monthParam.match(MONTH_REGEX);
   if (!match) {
@@ -280,98 +269,99 @@ transactionsRoute.get("/analytics", async (c) => {
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
 
-  const { results: yearRows } = await c.env.DB.prepare(
-    `SELECT amount, type, transaction_date
-     FROM transactions
-     WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?`
-  )
-    .bind(userId, yearRange.startUtc, yearRange.endUtc)
-    .all<{ amount: number; type: "income" | "expense"; transaction_date: string }>();
+  interface BucketAggregateRow {
+    bucket: string | null;
+    income: number;
+    expense: number;
+    count: number;
+  }
 
-  const monthlyBuckets = Array.from({ length: 12 }, (_, idx) => ({
-    month: `${yearRange.year}-${String(idx + 1).padStart(2, "0")}`,
-    monthIndex: idx + 1,
-    label: THAI_SHORT_MONTHS[idx],
-    income: 0,
-    expense: 0,
-    balance: 0,
-    count: 0,
-  }));
+  const [{ results: monthlyAgg }, { results: dailyAgg }] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT
+         strftime('%Y-%m', datetime(transaction_date, '+7 hours')) AS bucket,
+         COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
+         COALESCE(SUM(CASE WHEN type != 'income' THEN amount ELSE 0 END), 0) AS expense,
+         COUNT(*) AS count
+       FROM transactions
+       WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?
+       GROUP BY bucket`
+    )
+      .bind(userId, yearRange.startUtc, yearRange.endUtc)
+      .all<BucketAggregateRow>(),
+    c.env.DB.prepare(
+      `SELECT
+         strftime('%Y-%m-%d', datetime(transaction_date, '+7 hours')) AS bucket,
+         COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS income,
+         COALESCE(SUM(CASE WHEN type != 'income' THEN amount ELSE 0 END), 0) AS expense,
+         COUNT(*) AS count
+       FROM transactions
+       WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?
+       GROUP BY bucket`
+    )
+      .bind(userId, monthRange.startUtc, monthRange.endUtc)
+      .all<BucketAggregateRow>(),
+  ]);
+
+  const monthlyMap = new Map<string, BucketAggregateRow>();
+  for (const row of monthlyAgg) {
+    if (row.bucket) monthlyMap.set(row.bucket, row);
+  }
 
   let yearIncome = 0;
   let yearExpense = 0;
-  for (const row of yearRows) {
-    const parts = toBangkokDateParts(row.transaction_date);
-    if (!parts || parts.year !== yearRange.year) continue;
-    const bucket = monthlyBuckets[parts.month - 1];
-    if (!bucket) continue;
-    if (row.type === "income") {
-      bucket.income += row.amount;
-      yearIncome += row.amount;
-    } else {
-      bucket.expense += row.amount;
-      yearExpense += row.amount;
-    }
-    bucket.count += 1;
-  }
-
-  for (const bucket of monthlyBuckets) {
-    bucket.income = round2(bucket.income);
-    bucket.expense = round2(bucket.expense);
-    bucket.balance = round2(bucket.income - bucket.expense);
-  }
+  let yearCount = 0;
+  const monthlyBuckets = Array.from({ length: 12 }, (_, idx) => {
+    const key = `${yearRange.year}-${String(idx + 1).padStart(2, "0")}`;
+    const agg = monthlyMap.get(key);
+    const income = round2(Number(agg?.income ?? 0));
+    const expense = round2(Number(agg?.expense ?? 0));
+    const count = Number(agg?.count ?? 0);
+    yearIncome += income;
+    yearExpense += expense;
+    yearCount += count;
+    return {
+      month: key,
+      monthIndex: idx + 1,
+      label: THAI_SHORT_MONTHS[idx],
+      income,
+      expense,
+      balance: round2(income - expense),
+      count,
+    };
+  });
 
   const [mYearStr, mMonthStr] = monthParam.split("-");
   const mYear = Number.parseInt(mYearStr, 10);
   const mMonth = Number.parseInt(mMonthStr, 10);
   const daysInMonth = new Date(Date.UTC(mYear, mMonth, 0)).getUTCDate();
 
-  let monthRows = yearRows;
-  if (mYear !== yearRange.year) {
-    const res = await c.env.DB.prepare(
-      `SELECT amount, type, transaction_date
-       FROM transactions
-       WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?`
-    )
-      .bind(userId, monthRange.startUtc, monthRange.endUtc)
-      .all<{ amount: number; type: "income" | "expense"; transaction_date: string }>();
-    monthRows = res.results;
+  const dailyMap = new Map<string, BucketAggregateRow>();
+  for (const row of dailyAgg) {
+    if (row.bucket) dailyMap.set(row.bucket, row);
   }
-
-  const dailyBuckets = Array.from({ length: daysInMonth }, (_, idx) => {
-    const day = idx + 1;
-    return {
-      day,
-      date: `${mYear}-${String(mMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
-      income: 0,
-      expense: 0,
-      count: 0,
-    };
-  });
 
   let monthIncome = 0;
   let monthExpense = 0;
   let monthCount = 0;
-  for (const row of monthRows) {
-    const parts = toBangkokDateParts(row.transaction_date);
-    if (!parts || parts.year !== mYear || parts.month !== mMonth) continue;
-    const bucket = dailyBuckets[parts.day - 1];
-    if (!bucket) continue;
-    if (row.type === "income") {
-      bucket.income += row.amount;
-      monthIncome += row.amount;
-    } else {
-      bucket.expense += row.amount;
-      monthExpense += row.amount;
-    }
-    bucket.count += 1;
-    monthCount += 1;
-  }
-
-  for (const bucket of dailyBuckets) {
-    bucket.income = round2(bucket.income);
-    bucket.expense = round2(bucket.expense);
-  }
+  const dailyBuckets = Array.from({ length: daysInMonth }, (_, idx) => {
+    const day = idx + 1;
+    const date = `${mYear}-${String(mMonth).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const agg = dailyMap.get(date);
+    const income = round2(Number(agg?.income ?? 0));
+    const expense = round2(Number(agg?.expense ?? 0));
+    const count = Number(agg?.count ?? 0);
+    monthIncome += income;
+    monthExpense += expense;
+    monthCount += count;
+    return {
+      day,
+      date,
+      income,
+      expense,
+      count,
+    };
+  });
 
   return c.json({
     year: yearRange.year,
@@ -380,7 +370,7 @@ transactionsRoute.get("/analytics", async (c) => {
       income: round2(yearIncome),
       expense: round2(yearExpense),
       balance: round2(yearIncome - yearExpense),
-      count: yearRows.length,
+      count: yearCount,
     },
     monthSummary: {
       income: round2(monthIncome),

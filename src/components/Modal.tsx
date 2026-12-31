@@ -69,9 +69,9 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
       dialogRef.current?.focus();
     }
 
-    const appRoot = document.getElementById("root") as (HTMLElement & { inert?: boolean }) | null;
-    const prevInert = appRoot?.inert ?? false;
-    if (appRoot) appRoot.inert = true;
+    const appRoot = document.getElementById("root");
+    const prevAriaHidden = appRoot?.getAttribute("aria-hidden") ?? null;
+    if (appRoot) appRoot.setAttribute("aria-hidden", "true");
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -97,15 +97,25 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
       }
     };
 
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    // Only toggle body overflow on desktop where mouse-wheel scrolling can leak through.
+    // On mobile WebView, toggling body overflow triggers a full-page reflow right as the sheet opens.
+    const lockBodyScroll = window.matchMedia("(pointer: fine)").matches;
+    const previousOverflow = lockBodyScroll ? document.body.style.overflow : "";
+    if (lockBodyScroll) {
+      document.body.style.overflow = "hidden";
+    }
     window.addEventListener("keydown", handleKeyDown);
     const closeFromBack = () => onCloseRef.current();
     enterHistory(closeFromBack);
 
     return () => {
-      document.body.style.overflow = previousOverflow;
-      if (appRoot) appRoot.inert = prevInert;
+      if (lockBodyScroll) {
+        document.body.style.overflow = previousOverflow;
+      }
+      if (appRoot) {
+        if (prevAriaHidden === null) appRoot.removeAttribute("aria-hidden");
+        else appRoot.setAttribute("aria-hidden", prevAriaHidden);
+      }
       window.removeEventListener("keydown", handleKeyDown);
       leaveHistory(closeFromBack);
       if (returnFocusRef.current instanceof HTMLElement) {
@@ -121,7 +131,7 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
 
   return createPortal(
     <div
-      className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-[var(--backdrop)] sm:items-center sm:p-4"
+      className="sheet-backdrop fixed inset-0 z-50 flex touch-none items-end justify-center bg-[var(--backdrop)] sm:items-center sm:p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -134,7 +144,7 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="sheet max-h-[92%] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl bg-[var(--bg-surface)] text-[var(--text-ink)] outline-none sm:rounded-3xl"
+        className="sheet max-h-[92%] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-t-3xl bg-[var(--bg-surface)] text-[var(--text-ink)] outline-none sm:rounded-3xl"
       >
         <div className="sticky top-0 z-10 bg-[var(--bg-surface)]">
           <div className="flex justify-center pt-2 sm:hidden" aria-hidden="true">

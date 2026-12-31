@@ -1,4 +1,8 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { Hono } from "hono";
+import type { AppBindings } from "./auth";
 import { getBangkokTodayRangeUtc, settingsRoute } from "./settings";
 
 function createFakeSettingsD1(
@@ -9,48 +13,41 @@ function createFakeSettingsD1(
     transaction_date: string;
   }> = []
 ): D1Database {
-  const settings = new Map<string, string>();
-  const transactions = initialTransactions.map((t) => ({ ...t, user_id: t.user_id ?? "owner" }));
+  const sqlite = new DatabaseSync(":memory:");
+  for (const file of [
+    "0001_init.sql",
+    "0002_login_attempts_and_category_confirmed.sql",
+    "0003_transaction_source.sql",
+    "0004_app_settings.sql",
+    "0005_multi_user_auth.sql",
+  ]) {
+    sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
+  }
+  const insert = sqlite.prepare(
+    `INSERT INTO transactions (id, user_id, amount, type, category, transaction_date)
+     VALUES (?, ?, ?, ?, 'ทั่วไป', ?)`
+  );
+  initialTransactions.forEach((tx, idx) => {
+    insert.run(`tx-${idx + 1}`, tx.user_id ?? "owner", tx.amount, tx.type, tx.transaction_date);
+  });
 
   const db = {
     prepare(sql: string) {
-      let bindings: unknown[] = [];
+      let bindings: (string | number | null)[] = [];
       const stmt = {
-        bind(...args: unknown[]) {
+        bind(...args: (string | number | null)[]) {
           bindings = args;
           return stmt;
         },
         async first<T>() {
-          if (sql.includes("FROM app_settings")) {
-            const [userId, key] = bindings as [string, string];
-            const val = settings.get(`${userId}:${key}`);
-            return (val !== undefined ? { value: val } : null) as T | null;
-          }
-          return null;
+          return (sqlite.prepare(sql).get(...bindings) as T | undefined) ?? null;
         },
         async all<T>() {
-          if (sql.includes("FROM transactions")) {
-            const [userId, start, end] = bindings as [string, string, string];
-            return {
-              results: transactions.filter(
-                (t) => t.user_id === userId && t.transaction_date >= start && t.transaction_date < end
-              ) as T[],
-            };
-          }
-          return { results: [] as T[] };
+          return { results: sqlite.prepare(sql).all(...bindings) as T[] };
         },
         async run() {
-          if (sql.startsWith("INSERT INTO app_settings")) {
-            const [userId, key, value] = bindings as [string, string, string];
-            settings.set(`${userId}:${key}`, value);
-            return { meta: { changes: 1 } };
-          }
-          if (sql.startsWith("DELETE FROM app_settings")) {
-            const [userId, key] = bindings as [string, string];
-            const deleted = settings.delete(`${userId}:${key}`) ? 1 : 0;
-            return { meta: { changes: deleted } };
-          }
-          return { meta: { changes: 0 } };
+          const res = sqlite.prepare(sql).run(...bindings);
+          return { meta: { changes: Number(res.changes) } };
         },
       };
       return stmt;
@@ -58,9 +55,6 @@ function createFakeSettingsD1(
   };
   return db as unknown as D1Database;
 }
-
-import { Hono } from "hono";
-import type { AppBindings } from "./auth";
 
 function createMountedSettingsApp() {
   const app = new Hono<AppBindings>();

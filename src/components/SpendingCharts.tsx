@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { memo, useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import type { AnalyticsResponse } from "../types";
 import { formatBahtShort, formatMonthLabel, formatNumber } from "../lib/format";
@@ -166,7 +166,7 @@ function LegendKey({ color, children }: { color: string; children: string }) {
   );
 }
 
-export function SpendingCharts({
+export const SpendingCharts = memo(function SpendingCharts({
   analytics,
   loading,
   dailyBudget,
@@ -198,35 +198,55 @@ export function SpendingCharts({
   const activeDay = hoveredDay !== null && hoveredDay < daily.length ? hoveredDay : biggestDay;
   const day = daily[activeDay];
 
-  const dailyMax = niceAxisMax(Math.max(...daily.map((item) => item.expense), dailyBudget ?? 0, 0));
-  const dayColumns = daily.map((item) => ({
-    key: item.date,
-    axisLabel: item.day === 1 || item.day % 5 === 0 ? String(item.day) : "",
-    bars: [
-      {
-        value: item.expense,
-        color:
-          dailyBudget !== null && item.expense > dailyBudget
-            ? "var(--chart-over-grad)"
-            : "var(--chart-expense-grad)",
-      },
-    ],
-  }));
-  const daysOver = dailyBudget !== null ? daily.filter((item) => item.expense > dailyBudget).length : 0;
+  const { dailyMax, dayColumns, daysOver } = useMemo(() => {
+    let maxExpense = dailyBudget ?? 0;
+    let overCount = 0;
+    const cols = daily.map((item) => {
+      if (item.expense > maxExpense) maxExpense = item.expense;
+      const isOver = dailyBudget !== null && item.expense > dailyBudget;
+      if (isOver) overCount += 1;
+      return {
+        key: item.date,
+        axisLabel: item.day === 1 || item.day % 5 === 0 ? String(item.day) : "",
+        bars: [
+          {
+            value: item.expense,
+            color: isOver ? "var(--chart-over-grad)" : "var(--chart-expense-grad)",
+          },
+        ],
+      };
+    });
+    return {
+      dailyMax: niceAxisMax(maxExpense),
+      dayColumns: cols,
+      daysOver: overCount,
+    };
+  }, [daily, dailyBudget]);
 
-  const currentMonthIndex = monthly.findIndex((item) => item.month === selectedMonth);
+  const currentMonthIndex = useMemo(
+    () => monthly.findIndex((item) => item.month === selectedMonth),
+    [monthly, selectedMonth]
+  );
   const activeMonth = hoveredMonth ?? (currentMonthIndex >= 0 ? currentMonthIndex : 0);
   const month = monthly[activeMonth];
-  const monthlyMax = niceAxisMax(Math.max(...monthly.flatMap((item) => [item.income, item.expense]), 0));
-  // Always label Jan, Apr, Jul, Oct, and Dec so the year ends cleanly with ธ.ค.
-  const monthColumns = monthly.map((item, index) => ({
-    key: item.month,
-    axisLabel: index === 0 || index === 3 || index === 6 || index === 9 || index === 11 ? item.label : "",
-    bars: [
-      { value: item.income, color: "var(--chart-income-grad)" },
-      { value: item.expense, color: "var(--chart-expense-grad)" },
-    ],
-  }));
+
+  const { monthlyMax, monthColumns } = useMemo(() => {
+    let maxVal = 0;
+    // Always label Jan, Apr, Jul, Oct, and Dec so the year ends cleanly with ธ.ค.
+    const cols = monthly.map((item, index) => {
+      if (item.income > maxVal) maxVal = item.income;
+      if (item.expense > maxVal) maxVal = item.expense;
+      return {
+        key: item.month,
+        axisLabel: index === 0 || index === 3 || index === 6 || index === 9 || index === 11 ? item.label : "",
+        bars: [
+          { value: item.income, color: "var(--chart-income-grad)" },
+          { value: item.expense, color: "var(--chart-expense-grad)" },
+        ],
+      };
+    });
+    return { monthlyMax: niceAxisMax(maxVal), monthColumns: cols };
+  }, [monthly]);
 
   return (
     <section aria-label="กราฟรายรับรายจ่าย" aria-busy={loading}>
@@ -370,4 +390,4 @@ export function SpendingCharts({
       </div>
     </section>
   );
-}
+});
