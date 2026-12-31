@@ -383,7 +383,7 @@ fun AutoSyncScreen(
                     OutlinedTextField(
                         value = upgradePassword,
                         onValueChange = { upgradePassword = it; upgradeError = null },
-                        label = { Text("รหัสผ่าน (อย่างน้อย 4 ตัว)") },
+                        label = { Text("รหัสผ่าน (อย่างน้อย 8 ตัว)") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -396,8 +396,8 @@ fun AutoSyncScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (upgradeUsername.trim().length < 3 || upgradePassword.length < 4) {
-                        upgradeError = "ชื่อผู้ใช้ต้องอย่างน้อย 3 ตัว และรหัสผ่านอย่างน้อย 4 ตัว"
+                    if (upgradeUsername.trim().length < 3 || upgradePassword.length < 8) {
+                        upgradeError = "ชื่อผู้ใช้ต้องอย่างน้อย 3 ตัว และรหัสผ่านอย่างน้อย 8 ตัว"
                         return@TextButton
                     }
                     upgradeDialogOpen = false

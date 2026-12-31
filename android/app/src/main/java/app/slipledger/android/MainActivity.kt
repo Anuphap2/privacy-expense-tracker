@@ -191,9 +191,13 @@ class MainActivity : ComponentActivity() {
             setWebNavigation(true)
         },
         onOpenExternalAuth = { url ->
-            val baseUrl = store.getApiBaseUrl()
-            if (url.startsWith(baseUrl)) {
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            val target = runCatching { Uri.parse(url) }.getOrNull()
+            val base = runCatching { Uri.parse(store.getApiBaseUrl()) }.getOrNull()
+            if (target != null && base != null &&
+                target.scheme == "https" &&
+                target.authority.equals(base.authority, ignoreCase = true)
+            ) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, target)) }
                     .onFailure { showToast("เปิดเบราว์เซอร์เพื่อเข้าสู่ระบบไม่ได้") }
             }
         },
@@ -806,7 +810,7 @@ class MainActivity : ComponentActivity() {
                 if (ok) {
                     val baseUrl = store.getApiBaseUrl()
                     val cookieManager = CookieManager.getInstance()
-                    cookieManager.setCookie(baseUrl, "$detail; Path=/; Secure; SameSite=Lax")
+                    cookieManager.setCookie(baseUrl, "$detail; Path=/; Secure; HttpOnly; SameSite=Lax")
                     cookieManager.flush()
                     webReloadToken++
                     refreshUiState()
@@ -821,10 +825,13 @@ class MainActivity : ComponentActivity() {
     private fun handleLogout() {
         lifecycleScope.launch(Dispatchers.IO) {
             SlipLedgerApi.logout(store)
+            store.clearAllLocalSyncState()
+            store.clearWidgetSummary()
             withContext(Dispatchers.Main) {
                 CookieManager.getInstance().removeAllCookies {
                     CookieManager.getInstance().flush()
                     refreshUiState()
+                    WidgetUpdater.refreshAllAsync(this@MainActivity)
                     webReloadToken++
                     selectedTab = 0
                     showToast("ออกจากระบบแล้ว")
@@ -895,7 +902,7 @@ class MainActivity : ComponentActivity() {
                 if (sessionCookie != null) {
                     val baseUrl = store.getApiBaseUrl()
                     val cookieManager = CookieManager.getInstance()
-                    cookieManager.setCookie(baseUrl, "$sessionCookie; Path=/; Secure; SameSite=Lax")
+                    cookieManager.setCookie(baseUrl, "$sessionCookie; Path=/; Secure; HttpOnly; SameSite=Lax")
                     cookieManager.flush()
                     selectedTab = 0
                     webReloadToken++

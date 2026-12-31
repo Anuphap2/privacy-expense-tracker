@@ -27,7 +27,7 @@ import {
   updateDailyBudget,
   updateTransaction,
 } from "./lib/api";
-import { lookupRememberedCategory } from "./lib/categoryMemory";
+import { clearRememberedCategories, lookupRememberedCategory } from "./lib/categoryMemory";
 import { downloadTransactionsCsv } from "./lib/csvExport";
 import {
   formatBaht,
@@ -545,6 +545,7 @@ export function App() {
     try {
       await logoutSession();
     } finally {
+      clearRememberedCategories();
       signOutLocally();
     }
   }, [signOutLocally]);

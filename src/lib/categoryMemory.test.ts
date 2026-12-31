@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  clearRememberedCategories,
   lookupRememberedCategory,
   normalizeRecipientKey,
   rememberRecipientCategory,
@@ -11,6 +12,9 @@ const mockWindow = {
     getItem: (key: string) => store.get(key) ?? null,
     setItem: (key: string, val: string) => {
       store.set(key, val);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
     },
     clear: () => {
       store.clear();
@@ -42,5 +46,8 @@ describe("categoryMemory", () => {
     // "ทั่วไป" is a real choice when the user picks it
     expect(rememberRecipientCategory("โอนให้ ร้านใหม่", "ทั่วไป")).toBe(true);
     expect(lookupRememberedCategory("ร้านใหม่")).toBe("ทั่วไป");
+
+    clearRememberedCategories();
+    expect(lookupRememberedCategory("ร้านกาแฟลุงดำ")).toBeNull();
   });
 });

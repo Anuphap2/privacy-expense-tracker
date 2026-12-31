@@ -216,8 +216,15 @@ function parseSource(raw: unknown, slipHash: string | null): "notification" | "s
 
 export const transactionsRoute = new Hono<AppBindings>();
 
+transactionsRoute.use("*", async (c, next) => {
+  if (!c.get("userId")) {
+    return c.json({ error: "กรุณาเข้าสู่ระบบก่อนใช้งาน", code: "UNAUTHORIZED" }, 401);
+  }
+  await next();
+});
+
 transactionsRoute.get("/", async (c) => {
-  const userId = c.get("userId") || "owner";
+  const userId = c.get("userId");
   const month = c.req.query("month") || getCurrentBangkokMonth();
   const range = getBangkokMonthRangeUtc(month);
   if (!range) {
@@ -258,7 +265,7 @@ transactionsRoute.get("/", async (c) => {
 });
 
 transactionsRoute.get("/analytics", async (c) => {
-  const userId = c.get("userId") || "owner";
+  const userId = c.get("userId");
   const monthParam = c.req.query("month") || getCurrentBangkokMonth();
   const monthRange = getBangkokMonthRangeUtc(monthParam);
   if (!monthRange) {
@@ -387,7 +394,7 @@ transactionsRoute.get("/analytics", async (c) => {
 });
 
 transactionsRoute.post("/", async (c) => {
-  const userId = c.get("userId") || "owner";
+  const userId = c.get("userId");
   let body: Record<string, unknown>;
   try {
     body = await c.req.json<Record<string, unknown>>();
@@ -604,7 +611,7 @@ transactionsRoute.post("/", async (c) => {
 });
 
 transactionsRoute.put("/:id", async (c) => {
-  const userId = c.get("userId") || "owner";
+  const userId = c.get("userId");
   const id = c.req.param("id");
   if (!id || id.length > 64) {
     return c.json({ error: "รหัสรายการไม่ถูกต้อง" }, 400);
@@ -681,7 +688,7 @@ transactionsRoute.put("/:id", async (c) => {
 });
 
 transactionsRoute.delete("/", async (c) => {
-  const userId = c.get("userId") || "owner";
+  const userId = c.get("userId");
   if (c.req.query("confirm") !== "all") {
     return c.json({ error: "กรุณายืนยันการลบข้อมูลทั้งหมด (?confirm=all)" }, 400);
   }
@@ -697,7 +704,7 @@ transactionsRoute.delete("/", async (c) => {
 });
 
 transactionsRoute.delete("/:id", async (c) => {
-  const userId = c.get("userId") || "owner";
+  const userId = c.get("userId");
   const id = c.req.param("id");
   if (!id || id.length > 64) {
     return c.json({ error: "รหัสรายการไม่ถูกต้อง" }, 400);

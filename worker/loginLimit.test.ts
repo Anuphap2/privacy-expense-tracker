@@ -7,6 +7,7 @@ import {
   IP_LIMIT,
   recordLoginSuccess,
   reserveLoginAttempt,
+  reserveRateLimit,
 } from "./loginLimit";
 
 function openDb(): D1Database {
@@ -50,6 +51,24 @@ describe("login limiter", () => {
       expect(await reserveLoginAttempt(db, SECRET, `10.0.0.${i}`, START)).toBeNull();
     }
     expect(await reserveLoginAttempt(db, SECRET, "10.0.1.1", START)).toBeGreaterThan(0);
+  });
+
+  it("isolates distributed guesses per target so attacking one user does not lock out owner PIN", async () => {
+    for (let i = 0; i < GLOBAL_LIMIT.max; i += 1) {
+      expect(await reserveLoginAttempt(db, SECRET, `10.0.0.${i}`, START, "account:victim")).toBeNull();
+    }
+    expect(await reserveLoginAttempt(db, SECRET, "10.0.1.1", START, "account:victim")).toBeGreaterThan(0);
+    // Owner PIN and other accounts remain unaffected
+    expect(await reserveLoginAttempt(db, SECRET, "10.0.1.2", START, "pin")).toBeNull();
+    expect(await reserveLoginAttempt(db, SECRET, "10.0.1.3", START, "account:other")).toBeNull();
+  });
+
+  it("rate limits scoped endpoints per IP independently", async () => {
+    const limit = { max: 2, windowSeconds: 600 };
+    expect(await reserveRateLimit(db, SECRET, "guest", "1.2.3.4", limit, START)).toBeNull();
+    expect(await reserveRateLimit(db, SECRET, "guest", "1.2.3.4", limit, START)).toBeNull();
+    expect(await reserveRateLimit(db, SECRET, "guest", "1.2.3.4", limit, START + 5)).toBe(595);
+    expect(await reserveRateLimit(db, SECRET, "register", "1.2.3.4", limit, START + 5)).toBeNull();
   });
 
   it("clears the address after a successful login", async () => {

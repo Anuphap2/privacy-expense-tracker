@@ -145,37 +145,48 @@ class SlipFolderScanWorker(
         // A few slips are announced one by one, a whole month as one summary
         val announceEach = batch.size <= TransactionUploader.MAX_SINGLE_NOTIFICATIONS
 
-        OnDeviceSlipOcrSession.open(applicationContext)?.use { ocrSession ->
-            for ((index, doc) in batch.withIndex()) {
-                if (isStopped) break
+        val processedKeys = mutableListOf<String>()
+        try {
+            OnDeviceSlipOcrSession.open(applicationContext)?.use { ocrSession ->
+                for ((index, doc) in batch.withIndex()) {
+                    if (isStopped) break
 
-                setProgress(
-                    workDataOf(
-                        PROGRESS_CURRENT to (index + 1),
-                        PROGRESS_TOTAL to batch.size,
-                        PROGRESS_NAME to doc.name
+                    setProgress(
+                        workDataOf(
+                            PROGRESS_CURRENT to (index + 1),
+                            PROGRESS_TOTAL to batch.size,
+                            PROGRESS_NAME to doc.name
+                        )
                     )
-                )
 
-                val read = ocrSession.readSlip(applicationContext, doc.uri, doc.lastModifiedMs)
-                if (read is SlipReadResult.Read) {
-                    val result = TransactionUploader.upload(
-                        applicationContext,
-                        store,
-                        read.payload,
-                        TransactionUploader.SOURCE_SLIP,
-                        announce = announceEach
-                    )
-                    when (result) {
-                        is SyncUploadResult.Created -> created.add(read.payload)
-                        SyncUploadResult.Duplicate -> duplicateCount++
-                        SyncUploadResult.AuthRequired -> authRequired = true
-                        is SyncUploadResult.Failure -> if (result.retryable) queuedCount++
+                    val read = ocrSession.readSlip(applicationContext, doc.uri, doc.lastModifiedMs)
+                    if (read is SlipReadResult.Read) {
+                        val result = TransactionUploader.upload(
+                            applicationContext,
+                            store,
+                            read.payload,
+                            TransactionUploader.SOURCE_SLIP,
+                            announce = announceEach
+                        )
+                        when (result) {
+                            is SyncUploadResult.Created -> created.add(read.payload)
+                            SyncUploadResult.Duplicate -> duplicateCount++
+                            SyncUploadResult.AuthRequired -> authRequired = true
+                            is SyncUploadResult.Failure -> if (result.retryable) queuedCount++
+                        }
                     }
+                    // Anything unsent is in the upload queue by now, so the picture never has to be read again
+                    processedKeys.add(doc.key)
+                    if (processedKeys.size >= SEEN_FLUSH_BATCH_SIZE) {
+                        store.markFilesSeen(processedKeys)
+                        processedKeys.clear()
+                    }
+                    if (authRequired) break
                 }
-                // Anything unsent is in the upload queue by now, so the picture never has to be read again
-                store.markFilesSeen(listOf(doc.key))
-                if (authRequired) break
+            }
+        } finally {
+            if (processedKeys.isNotEmpty()) {
+                store.markFilesSeen(processedKeys)
             }
         }
 
@@ -318,6 +329,7 @@ class SlipFolderScanWorker(
         private const val MAX_FOLDER_DEPTH = 2
         private const val MAX_BACKGROUND_BATCH = 12
         private const val MAX_MANUAL_BATCH = 100
+        private const val SEEN_FLUSH_BATCH_SIZE = 10
         private const val NEW_FILE_GRACE_MS = 10_000L
     }
 }

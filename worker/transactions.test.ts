@@ -228,8 +228,9 @@ describe("semantic slip deduplication", () => {
   it("blocks cross-source notification + slip duplicate within 3 minutes and enriches generic note", async () => {
     const db = createFakeD1();
     const env = { DB: db } as Env;
+    const app = createMountedApp();
 
-    const notifRes = await transactionsRoute.request(
+    const notifRes = await app.request(
       "/",
       {
         method: "POST",
@@ -249,7 +250,7 @@ describe("semantic slip deduplication", () => {
     expect(notifRes.status).toBe(201);
     const created = (await notifRes.json()) as { transaction: StoredRow };
 
-    const slipRes = await transactionsRoute.request(
+    const slipRes = await app.request(
       "/",
       {
         method: "POST",
@@ -271,7 +272,7 @@ describe("semantic slip deduplication", () => {
     expect(dupBody.code).toBe("DUPLICATE_SLIP");
     expect(dupBody.existingId).toBe(created.transaction.id);
 
-    const listRes = await transactionsRoute.request("/?month=2026-12", { method: "GET" }, env);
+    const listRes = await app.request("/?month=2026-12", { method: "GET" }, env);
     const listBody = (await listRes.json()) as { transactions: StoredRow[] };
     expect(listBody.transactions).toHaveLength(1);
     expect(listBody.transactions[0].note).toBe("โอนให้ Cafe Amazon");
@@ -281,8 +282,9 @@ describe("semantic slip deduplication", () => {
   it("allows rapid consecutive notifications of the exact same amount from the same account", async () => {
     const db = createFakeD1();
     const env = { DB: db } as Env;
+    const app = createMountedApp();
 
-    const firstNotif = await transactionsRoute.request(
+    const firstNotif = await app.request(
       "/",
       {
         method: "POST",
@@ -301,7 +303,7 @@ describe("semantic slip deduplication", () => {
     );
     expect(firstNotif.status).toBe(201);
 
-    const secondNotif = await transactionsRoute.request(
+    const secondNotif = await app.request(
       "/",
       {
         method: "POST",
@@ -320,12 +322,13 @@ describe("semantic slip deduplication", () => {
     );
     expect(secondNotif.status).toBe(201);
 
-    const listRes = await transactionsRoute.request("/?month=2026-12", { method: "GET" }, env);
+    const listRes = await app.request("/?month=2026-12", { method: "GET" }, env);
     const listBody = (await listRes.json()) as { transactions: StoredRow[] };
     expect(listBody.transactions).toHaveLength(2);
   });
 
   it("skips an old slip that is imported again with a different hash, but keeps rapid repeat transfers", async () => {
+    const app = createMountedApp();
     const savedSlip = (createdAt: string): StoredRow => ({
       id: "old-slip",
       user_id: "owner",
@@ -340,7 +343,7 @@ describe("semantic slip deduplication", () => {
       category_confirmed: 0,
     });
     const importSlip = (env: Env, note: string | null) =>
-      transactionsRoute.request(
+      app.request(
         "/",
         {
           method: "POST",
@@ -375,8 +378,9 @@ describe("semantic slip deduplication", () => {
   it("allows manual entries (no slip_hash) alongside slip entries", async () => {
     const db = createFakeD1();
     const env = { DB: db } as Env;
+    const app = createMountedApp();
 
-    const firstSlip = await transactionsRoute.request(
+    const firstSlip = await app.request(
       "/",
       {
         method: "POST",
@@ -395,7 +399,7 @@ describe("semantic slip deduplication", () => {
     );
     expect(firstSlip.status).toBe(201);
 
-    const manualEntry = await transactionsRoute.request(
+    const manualEntry = await app.request(
       "/",
       {
         method: "POST",
@@ -506,6 +510,13 @@ describe("multi-user data isolation", () => {
 });
 
 describe("DELETE /api/transactions (delete all)", () => {
+  it("fails closed with 401 when userId is missing from context", async () => {
+    const db = createFakeD1();
+    const env = { DB: db } as Env;
+    const res = await transactionsRoute.request("/?month=2026-12", { method: "GET" }, env);
+    expect(res.status).toBe(401);
+  });
+
   it("requires ?confirm=all and deletes all rows when confirmed", async () => {
     const db = createFakeD1([
       {
@@ -534,11 +545,12 @@ describe("DELETE /api/transactions (delete all)", () => {
       },
     ]);
     const env = { DB: db } as Env;
+    const app = createMountedApp();
 
-    const missingConfirm = await transactionsRoute.request("/", { method: "DELETE" }, env);
+    const missingConfirm = await app.request("/", { method: "DELETE" }, env);
     expect(missingConfirm.status).toBe(400);
 
-    const confirmed = await transactionsRoute.request(
+    const confirmed = await app.request(
       "/?confirm=all",
       { method: "DELETE" },
       env
@@ -589,8 +601,9 @@ describe("GET /api/transactions/analytics", () => {
       },
     ]);
     const env = { DB: db } as Env;
+    const app = createMountedApp();
 
-    const res = await transactionsRoute.request(
+    const res = await app.request(
       "/analytics?year=2026&month=2026-12",
       { method: "GET" },
       env

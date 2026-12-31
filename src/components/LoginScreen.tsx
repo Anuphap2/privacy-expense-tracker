@@ -26,6 +26,7 @@ const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   google_token_failed: "เชื่อมกับ Google ไม่สำเร็จ ลองใหม่อีกครั้ง",
   google_profile_failed: "ดึงข้อมูลบัญชี Google ไม่สำเร็จ ลองใหม่อีกครั้ง",
   google_profile_incomplete: "ไม่พบอีเมลจากบัญชี Google นี้",
+  google_email_unverified: "อีเมลบัญชี Google นี้ยังไม่ได้รับการยืนยัน",
 };
 
 function GoogleIcon() {
@@ -306,7 +307,7 @@ export function LoginScreen({
 
                 <div>
                   <label htmlFor="account-password" className="label">
-                    รหัสผ่าน (อย่างน้อย 4 ตัว)
+                    {accountMode === "register" ? "รหัสผ่าน (อย่างน้อย 8 ตัว)" : "รหัสผ่าน"}
                   </label>
                   <input
                     id="account-password"

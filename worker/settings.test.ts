@@ -59,7 +59,27 @@ function createFakeSettingsD1(
   return db as unknown as D1Database;
 }
 
+import { Hono } from "hono";
+import type { AppBindings } from "./auth";
+
+function createMountedSettingsApp() {
+  const app = new Hono<AppBindings>();
+  app.use("*", async (c, next) => {
+    c.set("userId", c.req.header("x-test-user") ?? "owner");
+    await next();
+  });
+  app.route("/", settingsRoute);
+  return app;
+}
+
 describe("settings & daily budget API", () => {
+  it("fails closed with 401 when userId is missing from context", async () => {
+    const db = createFakeSettingsD1();
+    const env = { DB: db } as Env;
+    const res = await settingsRoute.request("/", { method: "GET" }, env);
+    expect(res.status).toBe(401);
+  });
+
   it("computes Bangkok day range accurately across UTC midnight", () => {
     const range = getBangkokTodayRangeUtc(new Date("2026-12-30T18:00:00.000Z"));
     expect(range.todayDate).toBe("2026-12-31");
@@ -76,8 +96,9 @@ describe("settings & daily budget API", () => {
       { user_id: "other-user", amount: 9999, type: "expense", transaction_date: insideToday },
     ]);
     const env = { DB: db } as Env;
+    const app = createMountedSettingsApp();
 
-    const initialRes = await settingsRoute.request("/", { method: "GET" }, env);
+    const initialRes = await app.request("/", { method: "GET" }, env);
     expect(initialRes.status).toBe(200);
     expect(await initialRes.json()).toMatchObject({
       daily_budget: null,
@@ -86,7 +107,7 @@ describe("settings & daily budget API", () => {
       remaining_today: null,
     });
 
-    const invalidRes = await settingsRoute.request(
+    const invalidRes = await app.request(
       "/",
       {
         method: "PUT",
@@ -97,7 +118,7 @@ describe("settings & daily budget API", () => {
     );
     expect(invalidRes.status).toBe(400);
 
-    const setRes = await settingsRoute.request(
+    const setRes = await app.request(
       "/",
       {
         method: "PUT",
@@ -113,7 +134,7 @@ describe("settings & daily budget API", () => {
       remaining_today: 179.5,
     });
 
-    const clearRes = await settingsRoute.request(
+    const clearRes = await app.request(
       "/",
       {
         method: "PUT",

@@ -1,11 +1,19 @@
 import type { Transaction } from "../types";
 import { getDisplayName } from "./format";
 
+const FORMULA_PREFIX_REGEX = /^[\s\u0000-\u001F]*[=+\-@\t\r]/;
+
 function escapeCsvCell(value: string): string {
   if (/[",\r\n]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;
+}
+
+/** Prevents spreadsheet formula execution (CSV injection) in exported text columns. */
+function escapeCsvTextCell(value: string): string {
+  const safe = FORMULA_PREFIX_REGEX.test(value) ? `'${value}` : value;
+  return escapeCsvCell(safe);
 }
 
 function toBangkokDateAndTime(isoString: string): { date: string; time: string } {
@@ -33,13 +41,13 @@ export function buildTransactionsCsv(transactions: Transaction[]): string {
     const name = getDisplayName(tx.note, tx.category);
     const signedAmount = tx.type === "income" ? tx.amount : -tx.amount;
     return [
-      date,
-      time,
-      typeLabel,
-      tx.category,
-      name,
-      signedAmount.toFixed(2),
-    ].map(escapeCsvCell);
+      escapeCsvTextCell(date),
+      escapeCsvTextCell(time),
+      escapeCsvTextCell(typeLabel),
+      escapeCsvTextCell(tx.category),
+      escapeCsvTextCell(name),
+      escapeCsvCell(signedAmount.toFixed(2)),
+    ];
   });
 
   return `\uFEFF${[header.map(escapeCsvCell), ...rows].map((row) => row.join(",")).join("\r\n")}\r\n`;

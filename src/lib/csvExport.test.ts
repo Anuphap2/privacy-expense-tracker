@@ -39,6 +39,25 @@ describe("CSV export & chart axis formatting", () => {
     expect(lines[2]).toBe("2026-12-29,09:00,รายรับ,เงินเดือน,เงินเดือนบริษัท,35000.00");
   });
 
+  it("neutralizes spreadsheet formula prefixes in exported text cells without altering negative amounts", () => {
+    const sample: Transaction[] = [
+      {
+        id: "tx-formula",
+        amount: 99,
+        type: "expense",
+        category: "+อาหาร",
+        note: "=HYPERLINK(\"http://evil.example\")",
+        slip_hash: null,
+        transaction_date: "2026-12-30T05:30:00.000Z",
+        created_at: "2026-12-30T05:30:00.000Z",
+        category_confirmed: 1,
+      },
+    ];
+    const csv = buildTransactionsCsv(sample);
+    const lines = csv.slice(1).trim().split("\r\n");
+    expect(lines[1]).toBe('2026-12-30,12:30,รายจ่าย,\'+อาหาร,"\'=HYPERLINK(""http://evil.example"")",-99.00');
+  });
+
   it("never renders 0K on chart Y-axis ticks", () => {
     expect(formatAxisTick(0, 50_000)).toBe("0");
     expect(formatAxisTick(0, 2_000_000)).toBe("0");

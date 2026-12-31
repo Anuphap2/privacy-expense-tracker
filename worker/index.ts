@@ -6,8 +6,10 @@ import {
   getPublicOrigin,
   getSessionUser,
   hashPassword,
+  isCrossSiteMutationRequest,
   isGoogleAuthConfigured,
   isPinAuthConfigured,
+  isSecureRequest,
   issueSessionCookie,
   normalizeUsername,
   OWNER_SESSION_USER,
@@ -22,7 +24,15 @@ import {
   userRowToSessionUser,
   verifyPassword,
 } from "./auth";
-import { recordLoginSuccess, reserveLoginAttempt } from "./loginLimit";
+import {
+  ANDROID_EXCHANGE_LIMIT,
+  GUEST_SIGNUP_LIMIT,
+  REGISTER_LIMIT,
+  UPGRADE_LIMIT,
+  recordLoginSuccess,
+  reserveLoginAttempt,
+  reserveRateLimit,
+} from "./loginLimit";
 import { settingsRoute } from "./settings";
 import { transactionsRoute } from "./transactions";
 
@@ -31,11 +41,21 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
 const ANDROID_AUTH_CALLBACK_URI = "dogsearch://auth-callback";
 const ANDROID_CODE_TTL_SECONDS = 60 * 5;
+const MIN_PASSWORD_LENGTH = 8;
 
 const app = new Hono<AppBindings>();
 
-// Strict Privacy & Cache Guard for all API routes
+// Strict Privacy, CSRF, Security Headers & Cache Guard for all API routes
 app.use("/api/*", async (c, next) => {
+  if (isCrossSiteMutationRequest(c)) {
+    return c.json(
+      {
+        error: "ไม่อนุญาตให้ส่งคำขอข้ามโดเมน",
+        code: "CSRF_BLOCKED",
+      },
+      403
+    );
+  }
   const contentType = (c.req.header("content-type") || "").toLowerCase();
   if (contentType.startsWith("image/") || contentType.includes("multipart/form-data")) {
     return c.json(
@@ -48,6 +68,13 @@ app.use("/api/*", async (c, next) => {
   }
   await next();
   c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (isSecureRequest(c)) {
+    c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
 });
 
 app.get("/api/health", (c) => {
@@ -75,6 +102,25 @@ app.post("/api/auth/guest", async (c) => {
   if (!c.env.JWT_SECRET) {
     return c.json({ error: "ระบบยังไม่ได้ตั้งค่า JWT_SECRET", code: "AUTH_NOT_CONFIGURED" }, 503);
   }
+  const clientAddress = c.req.header("cf-connecting-ip") ?? "unknown";
+  const retryAfter = await reserveRateLimit(
+    c.env.DB,
+    c.env.JWT_SECRET,
+    "guest",
+    clientAddress,
+    GUEST_SIGNUP_LIMIT
+  );
+  if (retryAfter !== null) {
+    c.header("Retry-After", String(retryAfter));
+    return c.json(
+      {
+        error: `สร้างบัญชีบ่อยเกินไป รออีก ${Math.ceil(retryAfter / 60)} นาทีแล้วลองใหม่`,
+        code: "TOO_MANY_ATTEMPTS",
+      },
+      429
+    );
+  }
+
   const id = `u_${crypto.randomUUID()}`;
   const displayName = "บัญชีเครื่องนี้";
   await c.env.DB.prepare(
@@ -102,6 +148,25 @@ app.post("/api/auth/register", async (c) => {
     return c.json({ error: "ระบบยังไม่ได้ตั้งค่า JWT_SECRET", code: "AUTH_NOT_CONFIGURED" }, 503);
   }
 
+  const clientAddress = c.req.header("cf-connecting-ip") ?? "unknown";
+  const retryAfter = await reserveRateLimit(
+    c.env.DB,
+    c.env.JWT_SECRET,
+    "register",
+    clientAddress,
+    REGISTER_LIMIT
+  );
+  if (retryAfter !== null) {
+    c.header("Retry-After", String(retryAfter));
+    return c.json(
+      {
+        error: `สมัครสมาชิกบ่อยเกินไป รออีก ${Math.ceil(retryAfter / 60)} นาทีแล้วลองใหม่`,
+        code: "TOO_MANY_ATTEMPTS",
+      },
+      429
+    );
+  }
+
   let body: { username?: unknown; password?: unknown; name?: unknown };
   try {
     body = await c.req.json<{ username?: unknown; password?: unknown; name?: unknown }>();
@@ -116,8 +181,12 @@ app.post("/api/auth/register", async (c) => {
       400
     );
   }
-  if (typeof body.password !== "string" || body.password.length < 4 || body.password.length > 128) {
-    return c.json({ error: "รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร" }, 400);
+  if (
+    typeof body.password !== "string" ||
+    body.password.length < MIN_PASSWORD_LENGTH ||
+    body.password.length > 128
+  ) {
+    return c.json({ error: `รหัสผ่านต้องมีอย่างน้อย ${MIN_PASSWORD_LENGTH} ตัวอักษร` }, 400);
   }
   const displayName =
     typeof body.name === "string" && body.name.trim()
@@ -133,12 +202,20 @@ app.post("/api/auth/register", async (c) => {
 
   const id = `u_${crypto.randomUUID()}`;
   const passwordHash = await hashPassword(body.password);
-  await c.env.DB.prepare(
-    `INSERT INTO users (id, auth_provider, username, password_hash, display_name)
-     VALUES (?, 'local', ?, ?, ?)`
-  )
-    .bind(id, username, passwordHash, displayName)
-    .run();
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO users (id, auth_provider, username, password_hash, display_name)
+       VALUES (?, 'local', ?, ?, ?)`
+    )
+      .bind(id, username, passwordHash, displayName)
+      .run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes("UNIQUE") && message.includes("username")) {
+      return c.json({ error: "ชื่อผู้ใช้นี้มีคนใช้แล้ว ลองชื่ออื่นนะ", code: "USERNAME_TAKEN" }, 409);
+    }
+    throw err;
+  }
 
   const user: SessionUser = {
     id,
@@ -172,7 +249,14 @@ app.post("/api/auth/login-account", async (c) => {
   }
 
   const clientAddress = c.req.header("cf-connecting-ip") ?? "unknown";
-  const retryAfter = await reserveLoginAttempt(c.env.DB, c.env.JWT_SECRET, clientAddress);
+  const targetKey = `account:${username}`;
+  const retryAfter = await reserveLoginAttempt(
+    c.env.DB,
+    c.env.JWT_SECRET,
+    clientAddress,
+    undefined,
+    targetKey
+  );
   if (retryAfter !== null) {
     c.header("Retry-After", String(retryAfter));
     return c.json(
@@ -196,7 +280,7 @@ app.post("/api/auth/login-account", async (c) => {
     return c.json({ error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง", code: "INVALID_CREDENTIALS" }, 401);
   }
 
-  await recordLoginSuccess(c.env.DB, c.env.JWT_SECRET, clientAddress);
+  await recordLoginSuccess(c.env.DB, c.env.JWT_SECRET, clientAddress, targetKey);
   await c.env.DB.prepare(`UPDATE users SET last_login_at = datetime('now') WHERE id = ?`)
     .bind(row.id)
     .run();
@@ -214,6 +298,25 @@ app.post("/api/auth/upgrade", requireAuth, async (c) => {
     return c.json({ error: "บัญชีนี้ตั้งค่าการเข้าสู่ระบบไว้แล้ว" }, 400);
   }
 
+  const clientAddress = c.req.header("cf-connecting-ip") ?? "unknown";
+  const retryAfter = await reserveRateLimit(
+    c.env.DB,
+    c.env.JWT_SECRET!,
+    "upgrade",
+    clientAddress,
+    UPGRADE_LIMIT
+  );
+  if (retryAfter !== null) {
+    c.header("Retry-After", String(retryAfter));
+    return c.json(
+      {
+        error: `ลองหลายครั้งเกินไป รออีก ${Math.ceil(retryAfter / 60)} นาทีแล้วลองใหม่`,
+        code: "TOO_MANY_ATTEMPTS",
+      },
+      429
+    );
+  }
+
   let body: { username?: unknown; password?: unknown; name?: unknown };
   try {
     body = await c.req.json<{ username?: unknown; password?: unknown; name?: unknown }>();
@@ -228,8 +331,12 @@ app.post("/api/auth/upgrade", requireAuth, async (c) => {
       400
     );
   }
-  if (typeof body.password !== "string" || body.password.length < 4 || body.password.length > 128) {
-    return c.json({ error: "รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร" }, 400);
+  if (
+    typeof body.password !== "string" ||
+    body.password.length < MIN_PASSWORD_LENGTH ||
+    body.password.length > 128
+  ) {
+    return c.json({ error: `รหัสผ่านต้องมีอย่างน้อย ${MIN_PASSWORD_LENGTH} ตัวอักษร` }, 400);
   }
 
   const existing = await c.env.DB.prepare(`SELECT id FROM users WHERE username = ? LIMIT 1`)
@@ -245,13 +352,21 @@ app.post("/api/auth/upgrade", requireAuth, async (c) => {
       : username;
   const passwordHash = await hashPassword(body.password);
 
-  await c.env.DB.prepare(
-    `UPDATE users
-     SET auth_provider = 'local', username = ?, password_hash = ?, display_name = ?, last_login_at = datetime('now')
-     WHERE id = ?`
-  )
-    .bind(username, passwordHash, displayName, currentUser.id)
-    .run();
+  try {
+    await c.env.DB.prepare(
+      `UPDATE users
+       SET auth_provider = 'local', username = ?, password_hash = ?, display_name = ?, last_login_at = datetime('now')
+       WHERE id = ?`
+    )
+      .bind(username, passwordHash, displayName, currentUser.id)
+      .run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes("UNIQUE") && message.includes("username")) {
+      return c.json({ error: "ชื่อผู้ใช้นี้มีคนใช้แล้ว ลองชื่ออื่นนะ", code: "USERNAME_TAKEN" }, 409);
+    }
+    throw err;
+  }
 
   const updatedUser: SessionUser = {
     id: currentUser.id,
@@ -358,12 +473,15 @@ app.get("/api/auth/google/callback", async (c) => {
   if (!profile.sub || !profile.email) {
     return failRedirect("google_profile_incomplete");
   }
+  if (profile.email_verified !== true) {
+    return failRedirect("google_email_unverified");
+  }
 
   const normalizedEmail = profile.email.trim().toLowerCase();
   const displayName = (profile.name?.trim() || normalizedEmail.split("@")[0]).slice(0, 80);
   const avatarUrl = profile.picture?.trim() || null;
   const ownerEmail = c.env.OWNER_EMAIL?.trim().toLowerCase();
-  const isOwnerGoogle = Boolean(ownerEmail && profile.email_verified !== false && normalizedEmail === ownerEmail);
+  const isOwnerGoogle = Boolean(ownerEmail && normalizedEmail === ownerEmail);
 
   let row = await c.env.DB.prepare(
     `SELECT id, auth_provider, google_sub, email, username, password_hash, display_name, avatar_url, created_at, last_login_at
@@ -450,6 +568,25 @@ app.post("/api/auth/android-exchange", async (c) => {
   if (!c.env.JWT_SECRET) {
     return c.json({ error: "ระบบยังไม่ได้ตั้งค่า JWT_SECRET" }, 503);
   }
+  const clientAddress = c.req.header("cf-connecting-ip") ?? "unknown";
+  const retryAfter = await reserveRateLimit(
+    c.env.DB,
+    c.env.JWT_SECRET,
+    "android_exchange",
+    clientAddress,
+    ANDROID_EXCHANGE_LIMIT
+  );
+  if (retryAfter !== null) {
+    c.header("Retry-After", String(retryAfter));
+    return c.json(
+      {
+        error: `ลองหลายครั้งเกินไป รออีก ${Math.ceil(retryAfter / 60)} นาทีแล้วลองใหม่`,
+        code: "TOO_MANY_ATTEMPTS",
+      },
+      429
+    );
+  }
+
   let body: { code?: unknown };
   try {
     body = await c.req.json<{ code?: unknown }>();
@@ -462,7 +599,7 @@ app.post("/api/auth/android-exchange", async (c) => {
 
   const now = Math.floor(Date.now() / 1000);
   const codeRow = await c.env.DB.prepare(
-    `SELECT code, user_id, expires_at FROM android_auth_codes WHERE code = ? LIMIT 1`
+    `DELETE FROM android_auth_codes WHERE code = ? RETURNING code, user_id, expires_at`
   )
     .bind(body.code)
     .first<{ code: string; user_id: string; expires_at: number }>();
@@ -471,8 +608,6 @@ app.post("/api/auth/android-exchange", async (c) => {
     return c.json({ error: "ลิงก์เข้าสู่ระบบหมดอายุแล้ว ลองใหม่อีกครั้ง" }, 401);
   }
 
-  await c.env.DB.prepare(`DELETE FROM android_auth_codes WHERE code = ?`).bind(body.code).run();
-
   const userRow = await c.env.DB.prepare(
     `SELECT id, auth_provider, google_sub, email, username, password_hash, display_name, avatar_url, created_at, last_login_at
      FROM users WHERE id = ? LIMIT 1`
@@ -480,7 +615,12 @@ app.post("/api/auth/android-exchange", async (c) => {
     .bind(codeRow.user_id)
     .first<UserRow>();
 
-  const user: SessionUser = userRow ? userRowToSessionUser(userRow) : OWNER_SESSION_USER;
+  if (!userRow) {
+    console.warn(JSON.stringify({ event: "auth_android_exchange_user_missing" }));
+    return c.json({ error: "ไม่พบบัญชีผู้ใช้ กรุณาเข้าสู่ระบบใหม่อีกครั้ง", code: "ACCOUNT_NOT_FOUND" }, 401);
+  }
+
+  const user: SessionUser = userRowToSessionUser(userRow);
   const token = await issueSessionCookie(c, user);
   return c.json({
     authenticated: true,
@@ -514,7 +654,13 @@ app.post("/api/auth/login", async (c) => {
   }
 
   const clientAddress = c.req.header("cf-connecting-ip") ?? "unknown";
-  const retryAfter = await reserveLoginAttempt(c.env.DB, c.env.JWT_SECRET, clientAddress);
+  const retryAfter = await reserveLoginAttempt(
+    c.env.DB,
+    c.env.JWT_SECRET,
+    clientAddress,
+    undefined,
+    "pin"
+  );
   if (retryAfter !== null) {
     console.warn(JSON.stringify({ event: "auth_login_rate_limited" }));
     c.header("Retry-After", String(retryAfter));
@@ -533,7 +679,7 @@ app.post("/api/auth/login", async (c) => {
     return c.json({ error: "รหัสผ่านไม่ถูกต้อง", code: "INVALID_CREDENTIALS" }, 401);
   }
 
-  await recordLoginSuccess(c.env.DB, c.env.JWT_SECRET, clientAddress);
+  await recordLoginSuccess(c.env.DB, c.env.JWT_SECRET, clientAddress, "pin");
   await issueSessionCookie(c, OWNER_SESSION_USER);
   console.log(JSON.stringify({ event: "auth_login_success" }));
   return c.json({ authenticated: true, user: OWNER_SESSION_USER });

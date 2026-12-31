@@ -113,14 +113,21 @@ async function buildDailyBudgetSnapshot(db: D1Database, userId: string) {
 
 export const settingsRoute = new Hono<AppBindings>();
 
+settingsRoute.use("*", async (c, next) => {
+  if (!c.get("userId")) {
+    return c.json({ error: "กรุณาเข้าสู่ระบบก่อนใช้งาน", code: "UNAUTHORIZED" }, 401);
+  }
+  await next();
+});
+
 settingsRoute.get("/", async (c) => {
-  const userId = c.get("userId") || "owner";
+  const userId = c.get("userId");
   const snapshot = await buildDailyBudgetSnapshot(c.env.DB, userId);
   return c.json(snapshot);
 });
 
 settingsRoute.put("/", async (c) => {
-  const userId = c.get("userId") || "owner";
+  const userId = c.get("userId");
   let body: Record<string, unknown>;
   try {
     body = await c.req.json<Record<string, unknown>>();

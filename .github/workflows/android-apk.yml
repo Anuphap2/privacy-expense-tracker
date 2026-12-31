@@ -36,10 +36,11 @@ jobs:
 
       - name: Download offline Thai + English fast OCR models
         run: |
+          TESSDATA_COMMIT="88169441a5a6de8aa40939d709b3db1ab4270774"
           mkdir -p android/app/src/main/assets/tessdata
-          curl -fsSL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/tha.traineddata \
+          curl -fsSL "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/${TESSDATA_COMMIT}/tha.traineddata" \
             -o android/app/src/main/assets/tessdata/tha.traineddata
-          curl -fsSL https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata \
+          curl -fsSL "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/${TESSDATA_COMMIT}/eng.traineddata" \
             -o android/app/src/main/assets/tessdata/eng.traineddata
           ls -lh android/app/src/main/assets/tessdata/
 
@@ -50,8 +51,11 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/dogsearch-release.jks
             echo "ANDROID_KEYSTORE_PATH=/tmp/dogsearch-release.jks" >> "$GITHUB_ENV"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for release OTA builds on main."
+            exit 1
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 not set; release APK will fall back to debug signing."
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set; non-main test APK will fall back to debug signing."
           fi
 
       - name: Run Kotlin unit tests
@@ -139,6 +143,9 @@ jobs:
     needs: build-apk
     if: github.ref == 'refs/heads/main'
     environment: ENV
+    concurrency:
+      group: cloudflare-deploy-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

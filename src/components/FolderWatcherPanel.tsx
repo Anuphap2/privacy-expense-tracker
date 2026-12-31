@@ -630,7 +630,7 @@ export function FolderWatcherPanel({
                 </div>
                 <div>
                   <label htmlFor="upgrade-password" className="label">
-                    รหัสผ่าน (อย่างน้อย 4 ตัว)
+                    รหัสผ่าน (อย่างน้อย 8 ตัว)
                   </label>
                   <input
                     id="upgrade-password"

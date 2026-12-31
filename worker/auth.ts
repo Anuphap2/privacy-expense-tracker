@@ -38,6 +38,7 @@ export interface AuthEnv extends Env {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   OWNER_EMAIL?: string;
+  APP_ORIGIN?: string;
 }
 
 export interface AppVariables {
@@ -71,12 +72,46 @@ export function isSecureRequest(c: Context<AppBindings>): boolean {
 }
 
 export function getPublicOrigin(c: Context<AppBindings>): string {
-  const url = new URL(c.req.url);
-  const forwardedProto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim();
-  const forwardedHost = c.req.header("x-forwarded-host")?.split(",")[0]?.trim();
-  const proto = forwardedProto || url.protocol.replace(":", "");
-  const host = forwardedHost || url.host;
-  return `${proto}://${host}`;
+  const configuredOrigin = c.env.APP_ORIGIN?.trim();
+  if (configuredOrigin) {
+    try {
+      const parsed = new URL(configuredOrigin);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.origin;
+      }
+    } catch {
+      // Fall through to the Worker request URL origin
+    }
+  }
+  return new URL(c.req.url).origin;
+}
+
+/**
+ * Defense-in-depth CSRF check for mutating API routes.
+ * Allows same-origin browser requests and non-browser native clients (e.g. Android OkHttp
+ * which omits Origin / Sec-Fetch-Site), while blocking cross-site browser requests.
+ */
+export function isCrossSiteMutationRequest(c: Context<AppBindings>): boolean {
+  const method = c.req.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+    return false;
+  }
+  const fetchSite = c.req.header("sec-fetch-site")?.trim().toLowerCase();
+  if (fetchSite === "cross-site") {
+    return true;
+  }
+  const originHeader = c.req.header("origin")?.trim();
+  if (!originHeader) {
+    return false;
+  }
+  try {
+    const requestOrigin = new URL(originHeader).origin;
+    const allowedOrigin = getPublicOrigin(c);
+    const currentOrigin = new URL(c.req.url).origin;
+    return requestOrigin !== allowedOrigin && requestOrigin !== currentOrigin;
+  } catch {
+    return true;
+  }
 }
 
 function constantTimeBytesEqual(a: Uint8Array, b: Uint8Array): boolean {

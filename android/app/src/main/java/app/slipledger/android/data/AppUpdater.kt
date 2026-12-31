@@ -45,27 +45,42 @@ object AppUpdater {
     private const val READ_TIMEOUT_MS = 20_000
     private const val DOWNLOAD_READ_TIMEOUT_MS = 45_000
 
+    private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
+
     fun isNewerVersion(remoteVersionCode: Int, currentVersionCode: Int): Boolean =
         remoteVersionCode > currentVersionCode
 
+    fun isValidSha256(value: String): Boolean = SHA256_HEX_REGEX.matches(value.trim().lowercase())
+
     /**
      * Resolves a relative `/downloads/...` path or validates an absolute URL so an APK
-     * can never be downloaded from an untrusted third-party host.
+     * can never be downloaded from an untrusted third-party host or via path traversal.
      */
     fun resolveTrustedDownloadUrl(baseUrl: String, rawUrl: String): String? {
-        val normalizedBase = baseUrl.trimEnd('/')
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return null
-        val resolved = if (trimmed.startsWith("/")) {
-            "$normalizedBase$trimmed"
-        } else {
-            trimmed
+        val baseUri = runCatching { java.net.URI(baseUrl.trim().trimEnd('/') + "/") }.getOrNull() ?: return null
+        if (baseUri.scheme?.lowercase() != "https" || baseUri.host.isNullOrBlank()) return null
+
+        val targetUri = runCatching {
+            val candidate = if (trimmed.startsWith("/")) {
+                baseUri.resolve(trimmed)
+            } else {
+                java.net.URI(trimmed)
+            }
+            candidate.normalize()
+        }.getOrNull() ?: return null
+
+        if (targetUri.scheme?.lowercase() != "https") return null
+        if (targetUri.userInfo != null) return null
+        val basePort = if (baseUri.port == -1) 443 else baseUri.port
+        val targetPort = if (targetUri.port == -1) 443 else targetUri.port
+        if (!targetUri.host.equals(baseUri.host, ignoreCase = true) || targetPort != basePort) {
+            return null
         }
-        return if (resolved.startsWith("$normalizedBase/") && resolved.startsWith("https://")) {
-            resolved
-        } else {
-            null
-        }
+        val path = targetUri.rawPath.orEmpty()
+        if (!path.startsWith("/downloads/") || path.contains("..")) return null
+        return targetUri.toASCIIString()
     }
 
     fun sha256Hex(bytes: ByteArray): String {
@@ -102,7 +117,7 @@ object AppUpdater {
             val notes = json.optString("notes", "").trim()
 
             val trustedUrl = resolveTrustedDownloadUrl(normalizedBase, rawDownloadUrl)
-            if (remoteCode <= 0 || remoteName.isEmpty() || trustedUrl == null) {
+            if (remoteCode <= 0 || remoteName.isEmpty() || trustedUrl == null || !isValidSha256(sha256)) {
                 return UpdateCheckResult.Failed("ข้อมูลอัปเดตไม่ถูกต้อง")
             }
 
@@ -132,6 +147,9 @@ object AppUpdater {
         release: AppReleaseInfo,
         onProgress: (Float) -> Unit
     ): UpdateDownloadResult {
+        if (!isValidSha256(release.sha256)) {
+            return UpdateDownloadResult.Failed("ข้อมูลตรวจสอบไฟล์อัปเดตไม่สมบูรณ์")
+        }
         val updatesDir = File(context.cacheDir, UPDATES_SUBDIR).apply { mkdirs() }
         // Clean stale APKs before downloading so cache never grows unbounded
         updatesDir.listFiles()?.forEach { runCatching { it.delete() } }
@@ -178,7 +196,7 @@ object AppUpdater {
             }
 
             val computedHash = digest.digest().joinToString("") { "%02x".format(it) }
-            if (release.sha256.isNotBlank() && computedHash != release.sha256.lowercase()) {
+            if (computedHash != release.sha256.trim().lowercase()) {
                 runCatching { targetFile.delete() }
                 return UpdateDownloadResult.Failed("ไฟล์อัปเดตไม่สมบูรณ์ ลองโหลดใหม่อีกครั้ง")
             }

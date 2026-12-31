@@ -73,3 +73,12 @@ export function rememberRecipientCategory(
   writeMap(map);
   return true;
 }
+
+export function clearRememberedCategories(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}

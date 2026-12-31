@@ -466,6 +466,11 @@ class SyncStore private constructor(context: Context) {
         return runCatching { WidgetSummarySnapshot.fromJson(JSONObject(raw)) }.getOrNull()
     }
 
+    @Synchronized
+    fun clearWidgetSummary() {
+        prefs.edit().remove(KEY_WIDGET_SUMMARY).apply()
+    }
+
     companion object {
         const val DEFAULT_API_BASE_URL = "https://privacy-expense-tracker.syncspace-api.workers.dev"
         private const val PREFS_NAME = "slipledger_sync_prefs_v1"

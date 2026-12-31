@@ -1,6 +1,10 @@
 export const IP_LIMIT = { max: 5, windowSeconds: 15 * 60 };
-// Caps guessing spread over many addresses. Existing sessions keep working while it is hit.
+// Caps distributed guessing against a single target (e.g. one username or PIN) without locking out other users.
 export const GLOBAL_LIMIT = { max: 60, windowSeconds: 60 * 60 };
+export const GUEST_SIGNUP_LIMIT = { max: 10, windowSeconds: 60 * 60 };
+export const REGISTER_LIMIT = { max: 5, windowSeconds: 15 * 60 };
+export const UPGRADE_LIMIT = { max: 10, windowSeconds: 15 * 60 };
+export const ANDROID_EXCHANGE_LIMIT = { max: 20, windowSeconds: 15 * 60 };
 
 const GLOBAL_KEY = "global";
 
@@ -20,8 +24,8 @@ export function clientAddressKey(address: string): string {
     .join(":");
 }
 
-/** Keyed hash, so raw IP addresses are never stored. */
-async function hashAddress(secret: string, address: string): Promise<string> {
+/** Keyed hash, so raw IP addresses and usernames are never stored in plain text. */
+async function hashScopedKey(secret: string, scope: string, value: string): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
@@ -30,9 +34,13 @@ async function hashAddress(secret: string, address: string): Promise<string> {
     false,
     ["sign"]
   );
-  const data = encoder.encode(`login:${clientAddressKey(address)}`);
+  const data = encoder.encode(`${scope}:${value}`);
   const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function resolveTargetKey(secret: string, targetKey: string): Promise<string> {
+  return targetKey === GLOBAL_KEY ? GLOBAL_KEY : hashScopedKey(secret, "login_target", targetKey);
 }
 
 async function reserve(
@@ -58,6 +66,19 @@ async function reserve(
   return row.count > limit.max ? Math.max(1, row.window_start + limit.windowSeconds - now) : null;
 }
 
+/** Generic per-IP rate limiter for sensitive auth endpoints (register, guest, upgrade, exchange). */
+export async function reserveRateLimit(
+  db: D1Database,
+  secret: string,
+  scope: string,
+  address: string,
+  limit: { max: number; windowSeconds: number },
+  now = Math.floor(Date.now() / 1000)
+): Promise<number | null> {
+  const key = await hashScopedKey(secret, scope, clientAddressKey(address));
+  return reserve(db, key, limit, now);
+}
+
 /**
  * Counts the attempt before the password is checked, so parallel guesses cannot slip past.
  * Returns seconds to wait when blocked, or null when the attempt may proceed.
@@ -66,9 +87,11 @@ export async function reserveLoginAttempt(
   db: D1Database,
   secret: string,
   address: string,
-  now = Math.floor(Date.now() / 1000)
+  now = Math.floor(Date.now() / 1000),
+  targetKey = GLOBAL_KEY
 ): Promise<number | null> {
-  const blocked = await reserve(db, await hashAddress(secret, address), IP_LIMIT, now);
+  const ipKey = await hashScopedKey(secret, "login", clientAddressKey(address));
+  const blocked = await reserve(db, ipKey, IP_LIMIT, now);
   if (blocked !== null) {
     return blocked;
   }
@@ -76,20 +99,22 @@ export async function reserveLoginAttempt(
     .prepare(`DELETE FROM login_attempts WHERE window_start <= ?`)
     .bind(now - GLOBAL_LIMIT.windowSeconds)
     .run();
-  return reserve(db, GLOBAL_KEY, GLOBAL_LIMIT, now);
+  return reserve(db, await resolveTargetKey(secret, targetKey), GLOBAL_LIMIT, now);
 }
 
 export async function recordLoginSuccess(
   db: D1Database,
   secret: string,
-  address: string
+  address: string,
+  targetKey = GLOBAL_KEY
 ): Promise<void> {
+  const ipKey = await hashScopedKey(secret, "login", clientAddressKey(address));
   await db
     .prepare(`DELETE FROM login_attempts WHERE key = ?`)
-    .bind(await hashAddress(secret, address))
+    .bind(ipKey)
     .run();
   await db
     .prepare(`UPDATE login_attempts SET count = MAX(0, count - 1) WHERE key = ?`)
-    .bind(GLOBAL_KEY)
+    .bind(await resolveTargetKey(secret, targetKey))
     .run();
 }
