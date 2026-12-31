@@ -34,7 +34,7 @@ import {
   fetchDailyBudget,
   fetchTransactions,
   logoutSession,
-  updateDailyBudget,
+  updateBudgetSettings,
   updateTransaction,
 } from "./lib/api";
 import { clearRememberedCategories, lookupRememberedCategory } from "./lib/categoryMemory";
@@ -57,10 +57,12 @@ import { openParallelOcrPool, prewarmSlipOcr } from "./lib/slipReader";
 import { applyTheme, loadInitialTheme, type ThemeMode } from "./lib/theme";
 import { useMediaQuery } from "./lib/useMediaQuery";
 import {
+  isTransferTransaction,
   isUncategorizedExpense,
   type AnalyticsResponse,
   type AuthProviders,
   type AuthUser,
+  type BudgetSettingsUpdate,
   type CreateTransactionInput,
   type DailyBudgetSnapshot,
   type MonthlySummary,
@@ -76,7 +78,7 @@ import type { PendingPermissionFolder } from "./components/FolderWatcherPanel";
 import { LoginScreen } from "./components/LoginScreen";
 import type { UndoAssignmentBatch } from "./components/QuickCategorizeModal";
 import { QuickEntryModal } from "./components/QuickEntryModal";
-import { ToastContainer, type ToastItem, type ToastVariant } from "./components/ToastContainer";
+import { ToastContainer, type ToastAction, type ToastItem, type ToastVariant } from "./components/ToastContainer";
 import { TransactionDetailModal } from "./components/TransactionDetailModal";
 import { TransactionList } from "./components/TransactionList";
 import type { QueuedSlipItem } from "./components/VerificationForm";
@@ -249,18 +251,21 @@ export function App() {
     setOcrStage("กำลังหยุด");
   }, []);
 
-  const pushToast = useCallback((variant: ToastVariant, title: string, description?: string) => {
-    const id = crypto.randomUUID();
-    setToasts([{ id, variant, title, description }]);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    const durationMs = variant === "error" || variant === "warning" ? 5000 : 2600;
-    toastTimerRef.current = window.setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-      toastTimerRef.current = null;
-    }, durationMs);
-  }, []);
+  const pushToast = useCallback(
+    (variant: ToastVariant, title: string, description?: string, action?: ToastAction) => {
+      const id = crypto.randomUUID();
+      setToasts([{ id, variant, title, description, action }]);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      const durationMs = action ? 5500 : variant === "error" || variant === "warning" ? 5000 : 2600;
+      toastTimerRef.current = window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+        toastTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
 
   const pauseToastTimer = useCallback(() => {
     if (toastTimerRef.current !== null) {
@@ -435,19 +440,29 @@ export function App() {
     [loadAnalytics, loadDailyBudget, pushToast, showMonth, signOutLocally]
   );
 
-  const handleSaveDailyBudget = useCallback(
-    async (nextBudget: number | null): Promise<boolean> => {
+  const handleSaveBudgetSettings = useCallback(
+    async (update: BudgetSettingsUpdate): Promise<boolean> => {
       setSavingBudget(true);
       try {
-        const updated = await updateDailyBudget(nextBudget);
+        const updated = await updateBudgetSettings(update);
         setDailyBudgetSnapshot(updated);
         getNativeApp()?.notifyDataChanged?.();
-        pushToast(
-          "success",
-          nextBudget !== null
-            ? `ตั้งงบวันละ ${formatBaht(nextBudget)} แล้ว`
-            : "เลิกตั้งงบต่อวันแล้ว"
-        );
+        let message = "บันทึกงบประมาณแล้ว";
+        if ("daily_budget" in update) {
+          message =
+            update.daily_budget != null
+              ? `ตั้งงบวันละ ${formatBaht(update.daily_budget)} แล้ว`
+              : "เลิกตั้งงบต่อวันแล้ว";
+        } else if ("monthly_budget" in update) {
+          message =
+            update.monthly_budget != null
+              ? `ตั้งงบเดือนละ ${formatBaht(update.monthly_budget)} แล้ว`
+              : "เลิกตั้งงบรายเดือนแล้ว";
+        } else if ("category_budgets" in update) {
+          const count = Object.keys(update.category_budgets ?? {}).length;
+          message = count > 0 ? `บันทึกงบรายหมวดแล้ว (${count} หมวด)` : "ล้างงบรายหมวดแล้ว";
+        }
+        pushToast("success", message);
         return true;
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -934,6 +949,7 @@ export function App() {
         let income = 0;
         let expense = 0;
         for (const tx of next) {
+          if (isTransferTransaction(tx)) continue;
           if (tx.type === "income") income += tx.amount;
           else expense += tx.amount;
         }
@@ -1026,12 +1042,59 @@ export function App() {
     }
   }
 
+  async function handleUndoDelete(deletedTx: Transaction) {
+    try {
+      const restored = await createTransaction({
+        amount: deletedTx.amount,
+        type: deletedTx.type,
+        category: deletedTx.category,
+        note: deletedTx.note,
+        slip_hash: deletedTx.slip_hash,
+        transaction_date: deletedTx.transaction_date,
+        category_confirmed: deletedTx.category_confirmed === 1,
+        is_transfer: isTransferTransaction(deletedTx),
+      });
+      const txMonth = getMonthOfIsoDate(restored.transaction_date);
+      if (txMonth !== month) {
+        monthCacheRef.current.delete(txMonth);
+        analyticsCacheRef.current.clear();
+        void loadDailyBudget();
+      } else {
+        applyLocalMonthMutation((prev) =>
+          [restored, ...prev.filter((tx) => tx.id !== restored.id)].sort(
+            (a, b) => Date.parse(b.transaction_date) - Date.parse(a.transaction_date)
+          )
+        );
+      }
+      pushToast("success", "กู้คืนรายการแล้ว", restored.note || restored.category);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        signOutLocally();
+        return;
+      }
+      pushToast("error", "กู้คืนไม่สำเร็จ", err instanceof Error ? err.message : undefined);
+    }
+  }
+
   async function handleDeleteTransaction(id: string) {
+    const snapshot = selectedTx?.id === id ? selectedTx : transactions.find((tx) => tx.id === id) ?? null;
     setDeletingTx(true);
     try {
       await deleteTransaction(id);
       setSelectedTx(null);
-      pushToast("success", "ลบรายการแล้ว");
+      if (snapshot) {
+        pushToast(
+          "info",
+          "ลบรายการแล้ว",
+          snapshot.note || snapshot.category,
+          {
+            label: "เลิกทำ",
+            onClick: () => void handleUndoDelete(snapshot),
+          }
+        );
+      } else {
+        pushToast("success", "ลบรายการแล้ว");
+      }
       applyLocalMonthMutation((prev) => prev.filter((tx) => tx.id !== id));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -1045,17 +1108,23 @@ export function App() {
   }
 
   // The new category shows at once and is saved behind the scenes, so sorting many items stays quick.
-  async function handleQuickAssignCategory(txIds: string[], category: string) {
+  async function handleQuickAssignCategory(txIds: string[], category: string, isTransfer = false) {
     const ids = new Set(txIds);
     loadRequestRef.current += 1;
     pendingAssignsRef.current += 1;
     setLoadingTx(false);
     setRefreshing(false);
     setTransactions((prev) =>
-      prev.map((tx) => (ids.has(tx.id) ? { ...tx, category, category_confirmed: 1 } : tx))
+      prev.map((tx) =>
+        ids.has(tx.id) ? { ...tx, category, category_confirmed: 1, is_transfer: isTransfer ? 1 : 0 } : tx
+      )
     );
     try {
-      await Promise.all(txIds.map((id) => updateTransaction(id, { category, category_confirmed: true })));
+      await Promise.all(
+        txIds.map((id) =>
+          updateTransaction(id, { category, category_confirmed: true, is_transfer: isTransfer })
+        )
+      );
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         signOutLocally();
@@ -1078,7 +1147,12 @@ export function App() {
       prev.map((tx) => {
         const orig = map.get(tx.id);
         return orig
-          ? { ...tx, category: orig.previousCategory, category_confirmed: orig.previousConfirmed }
+          ? {
+              ...tx,
+              category: orig.previousCategory,
+              category_confirmed: orig.previousConfirmed,
+              is_transfer: orig.previousTransfer,
+            }
           : tx;
       })
     );
@@ -1088,6 +1162,7 @@ export function App() {
           updateTransaction(item.id, {
             category: item.previousCategory,
             category_confirmed: item.previousConfirmed === 1,
+            is_transfer: item.previousTransfer === 1,
           })
         )
       );
@@ -1378,17 +1453,18 @@ export function App() {
   const insights = analyticsError && !loadingAnalytics && analytics === null ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 py-12 text-center">
       <DogMascot mood="worried" size={72} />
-      <p className="text-[17px] font-semibold">โหลดสรุปไม่ได้</p>
+      <p className="text-[17px] font-bold">โหลดสรุปไม่ได้</p>
       <button type="button" onClick={retryInsights} className="btn btn-quiet">
         <RefreshCw className="h-4 w-4" aria-hidden="true" />
         ลองใหม่
       </button>
     </div>
   ) : (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <Suspense fallback={<div className="h-56 animate-pulse rounded-2xl bg-[var(--bg-subtle)]" />}>
         <SpendingCharts
           analytics={analytics}
+          transactions={transactions}
           loading={loadingAnalytics || analytics === null}
           dailyBudget={dailyBudgetSnapshot?.daily_budget ?? null}
           selectedYear={analyticsYear}
@@ -1401,14 +1477,16 @@ export function App() {
         month={month}
         transactions={transactions}
         activeCategory={activeCategoryFilter}
+        categoryBudgets={dailyBudgetSnapshot?.category_budgets}
         onSelectCategory={handleSelectBreakdownCategory}
         onOpenQuickCategorize={
           uncategorizedItems.length > 0 ? () => setQuickCategorizeOpen(true) : undefined
         }
+        onEditBudget={() => setBudgetOpen(true)}
       />
       {transactions.length > 0 && (
-        <div className="border-t border-[var(--border-hairline)] pt-4">
-          <button type="button" onClick={handleExportCsv} className="btn btn-quiet w-full">
+        <div className="pt-1">
+          <button type="button" onClick={handleExportCsv} className="btn btn-surface w-full">
             <Download className="h-[18px] w-[18px]" aria-hidden="true" />
             ส่งออก CSV ({formatMonthLabel(month)})
           </button>
@@ -1454,7 +1532,7 @@ export function App() {
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-6">
           <div className="panel flex flex-col items-center gap-3 px-10 py-8 text-center">
             <DogMascot mood="sniffing" size={88} />
-            <p className="text-[17px] font-semibold">ปล่อยรูปสลิปตรงนี้ได้เลย</p>
+            <p className="text-[17px] font-bold">ปล่อยรูปสลิปตรงนี้ได้เลย</p>
           </div>
         </div>
       )}
@@ -1465,7 +1543,7 @@ export function App() {
             <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6">
               <div className="flex items-center gap-2.5">
                 <DogMascot mood={ocrProcessing ? "sniffing" : "happy"} size={38} />
-                <h1 className="text-[17px] font-bold">DogSearch</h1>
+                <h1 className="text-[17px] font-extrabold tracking-tight">DogSearch</h1>
               </div>
               {monthSwitcher}
               <div className="flex items-center gap-1">
@@ -1491,7 +1569,7 @@ export function App() {
                         ? `บัญชีและตั้งค่า กำลังเฝ้า ${activeFolderCount} โฟลเดอร์`
                         : "บัญชีและตั้งค่า"
                     }
-                    className="relative inline-flex min-h-11 max-w-48 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pr-3.5 pl-1.5 text-[13px] font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
+                    className="relative inline-flex min-h-10 max-w-48 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pr-3.5 pl-1.5 text-[13px] font-semibold text-[var(--text-ink)] transition-colors hover:bg-[var(--bg-hover)]"
                   >
                     {authUser?.avatarUrl ? (
                       <img
@@ -1525,36 +1603,36 @@ export function App() {
           </header>
 
           <main className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-6 px-6 py-6">
-            <div className="panel pt-4 pb-3">{ledger}</div>
+            <div className="pt-1 pb-4">{ledger}</div>
             <aside className="space-y-4">
               {hero}
               {!txError && (
-                <div className="panel grid grid-cols-3 divide-x divide-[var(--border-hairline)] px-1 py-3">
+                <div className="day-card grid grid-cols-3 divide-x divide-[var(--border-hairline)] px-1 py-3.5">
                   <div className="min-w-0 px-3">
-                    <p className="text-[12px] text-[var(--text-muted)]">รับเดือนนี้</p>
+                    <p className="text-[12px] font-medium text-[var(--text-muted)]">รับเดือนนี้</p>
                     <p
                       title={loadingTx ? undefined : formatBaht(summary.income)}
-                      className="mt-0.5 truncate text-[15px] font-semibold text-[var(--income)]"
+                      className="mt-0.5 truncate text-[15.5px] font-bold tracking-tight text-[var(--income)]"
                     >
                       {loadingTx ? "–" : formatBahtShort(summary.income)}
                     </p>
                   </div>
                   <div className="min-w-0 px-3">
-                    <p className="text-[12px] text-[var(--text-muted)]">จ่ายเดือนนี้</p>
+                    <p className="text-[12px] font-medium text-[var(--text-muted)]">จ่ายเดือนนี้</p>
                     <p
                       title={loadingTx ? undefined : formatBaht(summary.expense)}
-                      className="mt-0.5 truncate text-[15px] font-semibold text-[var(--text-ink)]"
+                      className="mt-0.5 truncate text-[15.5px] font-bold tracking-tight text-[var(--text-ink)]"
                     >
                       {loadingTx ? "–" : formatBahtShort(summary.expense)}
                     </p>
                   </div>
                   <div className="min-w-0 px-3">
-                    <p className="text-[12px] text-[var(--text-muted)]">
+                    <p className="text-[12px] font-medium text-[var(--text-muted)]">
                       {summary.balance < 0 ? "เกินรายรับ" : "คงเหลือ"}
                     </p>
                     <p
                       title={loadingTx ? undefined : formatBaht(summary.balance)}
-                      className={`mt-0.5 truncate text-[15px] font-semibold ${
+                      className={`mt-0.5 truncate text-[15.5px] font-bold tracking-tight ${
                         summary.balance < 0 ? "text-[var(--expense-ink)]" : "text-[var(--text-ink)]"
                       }`}
                     >
@@ -1577,10 +1655,10 @@ export function App() {
                   จดเอง
                 </button>
               </div>
-              <p className="text-center text-[13px] text-[var(--text-muted)]">
+              <p className="text-center text-[12.5px] text-[var(--text-faint)]">
                 ลากรูปสลิปมาวางหรือกด Ctrl+V ก็ได้
               </p>
-              <div className="panel p-5">{insights}</div>
+              <div>{insights}</div>
             </aside>
           </main>
         </>
@@ -1590,21 +1668,20 @@ export function App() {
             aria-hidden="true"
             className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-[var(--hero)]"
           />
-          <main className="flex min-h-dvh flex-col bg-[var(--bg-surface)] pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+          <main className="flex min-h-dvh flex-col bg-[var(--bg-canvas)] pb-[calc(6.25rem+env(safe-area-inset-bottom))]">
             <h1 className="sr-only">DogSearch</h1>
             {hero}
-            <div className="relative z-10 -mt-6 flex-1 rounded-t-3xl bg-[var(--bg-surface)] pt-4">
-              {view === "home" ? ledger : <div className="px-4">{insights}</div>}
+            <div className="relative z-10 -mt-6 flex-1 rounded-t-[28px] bg-[var(--bg-canvas)] pt-4">
+              {view === "home" ? ledger : <div className="px-4 pb-2">{insights}</div>}
             </div>
           </main>
 
           <nav
             aria-label="เมนูหลัก"
-            style={{ boxShadow: "var(--nav-shadow)" }}
-            className="fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)]"
+            className="pointer-events-none fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 flex justify-center"
           >
             <div
-              className={`mx-auto grid max-w-lg items-end px-2 pt-2 pb-2 ${
+              className={`dock-shell pointer-events-auto grid w-full max-w-md items-center px-2 py-1.5 ${
                 showSettings ? "grid-cols-5" : "grid-cols-4"
               }`}
             >
@@ -1614,7 +1691,7 @@ export function App() {
                 onClick={() => switchView("home")}
                 icon={
                   <ReceiptText
-                    className="h-[21px] w-[21px]"
+                    className="h-[20px] w-[20px]"
                     strokeWidth={view === "home" && !quickEntryOpen && !foldersOpen ? 2.4 : 1.85}
                     aria-hidden="true"
                   />
@@ -1626,7 +1703,7 @@ export function App() {
                 onClick={() => switchView("summary")}
                 icon={
                   <ChartColumn
-                    className="h-[21px] w-[21px]"
+                    className="h-[20px] w-[20px]"
                     strokeWidth={view === "summary" && !quickEntryOpen && !foldersOpen ? 2.4 : 1.85}
                     aria-hidden="true"
                   />
@@ -1636,18 +1713,18 @@ export function App() {
                 type="button"
                 disabled={ocrProcessing}
                 onClick={pickSlips}
-                className="group flex min-w-0 flex-col items-center justify-end gap-1 text-[11px] font-semibold text-[var(--text-ink)] disabled:opacity-50"
+                aria-label="เพิ่มสลิป"
+                className="group flex min-w-0 flex-col items-center justify-center py-0.5 disabled:opacity-50"
               >
                 <span
-                  className="-mt-4 flex h-12 w-14 items-center justify-center rounded-2xl text-[var(--action-ink)] ring-[3px] ring-[var(--bg-surface)] transition-transform duration-150 group-active:scale-95"
+                  className="flex h-11 w-12 items-center justify-center rounded-2xl text-[var(--action-ink)] transition-transform duration-150 group-active:scale-92"
                   style={{
                     background: "var(--action-bg)",
-                    boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.4), var(--lift-shadow)",
+                    boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--lift-shadow)",
                   }}
                 >
-                  <ImagePlus className="h-[22px] w-[22px]" strokeWidth={2.2} aria-hidden="true" />
+                  <ImagePlus className="h-[21px] w-[21px]" strokeWidth={2.3} aria-hidden="true" />
                 </span>
-                <span className="leading-none">เพิ่มสลิป</span>
               </button>
               <NavButton
                 label="จดเอง"
@@ -1656,7 +1733,7 @@ export function App() {
                 onClick={() => setQuickEntryOpen(true)}
                 icon={
                   <PencilLine
-                    className="h-[21px] w-[21px]"
+                    className="h-[20px] w-[20px]"
                     strokeWidth={quickEntryOpen ? 2.4 : 1.85}
                     aria-hidden="true"
                   />
@@ -1671,7 +1748,7 @@ export function App() {
                   onClick={openSettings}
                   icon={
                     <Settings
-                      className="h-[21px] w-[21px]"
+                      className="h-[20px] w-[20px]"
                       strokeWidth={foldersOpen ? 2.4 : 1.85}
                       aria-hidden="true"
                     />
@@ -1687,10 +1764,10 @@ export function App() {
         {budgetOpen && (
           <BudgetSheet
             open={budgetOpen}
-            dailyBudget={dailyBudgetSnapshot?.daily_budget ?? null}
+            snapshot={dailyBudgetSnapshot}
             saving={savingBudget}
             onClose={() => setBudgetOpen(false)}
-            onSaveBudget={handleSaveDailyBudget}
+            onSaveBudget={handleSaveBudgetSettings}
           />
         )}
 
@@ -1708,7 +1785,9 @@ export function App() {
             open={quickCategorizeOpen}
             uncategorizedItems={uncategorizedItems}
             onClose={() => setQuickCategorizeOpen(false)}
-            onAssignCategory={(ids, category) => void handleQuickAssignCategory(ids, category)}
+            onAssignCategory={(ids, category, isTransfer) =>
+              void handleQuickAssignCategory(ids, category, isTransfer)
+            }
             onUndoAssignment={(batch) => void handleUndoQuickAssign(batch)}
             onEditTransaction={(tx) => setSelectedTx(tx)}
           />
@@ -1784,13 +1863,13 @@ function NavButton({
       aria-current={!isDialogTrigger && active ? "page" : undefined}
       aria-haspopup={isDialogTrigger ? "dialog" : undefined}
       aria-expanded={isDialogTrigger ? active : undefined}
-      className={`group flex min-h-12 min-w-0 flex-col items-center justify-end gap-1 rounded-xl text-[11px] transition-colors ${
+      className={`group flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl text-[10.5px] transition-colors active:scale-95 ${
         active ? "font-bold text-[var(--accent-text)]" : "font-medium text-[var(--text-muted)]"
       }`}
     >
       <span
         style={active ? { background: "var(--accent-tint-bg)" } : undefined}
-        className={`relative flex h-8 w-13 items-center justify-center rounded-full transition-colors duration-150 ${
+        className={`relative flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-150 ${
           active
             ? "text-[var(--accent-ink)]"
             : "text-[var(--text-muted)] group-hover:bg-[var(--bg-subtle)]"

@@ -1,7 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { CalendarClock } from "lucide-react";
-import { getCategoriesForType, type CreateTransactionInput, type TransactionType } from "../types";
-import { isoToLocalDateTimeInput, localDateTimeInputToIso, parseAmountInput } from "../lib/format";
+import { ArrowLeftRight, CalendarClock } from "lucide-react";
+import {
+  getCategoriesForType,
+  TRANSFER_CATEGORY,
+  type CreateTransactionInput,
+  type EntryMode,
+} from "../types";
+import {
+  isoToLocalDateTimeInput,
+  localDateTimeInputToIso,
+  parseAmountInput,
+} from "../lib/format";
 import { AmountInput, CategoryPicker, TypeSwitch } from "./FormParts";
 import { Modal } from "./Modal";
 
@@ -13,17 +22,16 @@ interface QuickEntryModalProps {
 }
 
 export function QuickEntryModal({ open, submitting, onClose, onSubmit }: QuickEntryModalProps) {
-  const [type, setType] = useState<TransactionType>("expense");
+  const [mode, setMode] = useState<EntryMode>("expense");
   const [amountText, setAmountText] = useState("");
-  const [category, setCategory] = useState<string>("อาหาร");
+  const [category, setCategory] = useState("อาหาร");
   const [note, setNote] = useState("");
-  /** null means "right now", read at the moment of saving */
   const [customDate, setCustomDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setType("expense");
+    setMode("expense");
     setAmountText("");
     setCategory("อาหาร");
     setNote("");
@@ -31,39 +39,45 @@ export function QuickEntryModal({ open, submitting, onClose, onSubmit }: QuickEn
     setError(null);
   }, [open]);
 
-  function handleSwitchType(nextType: TransactionType) {
-    setType(nextType);
-    const nextCategories = getCategoriesForType(nextType);
-    if (!nextCategories.includes(category)) {
-      setCategory(nextCategories[0]);
+  function handleSwitchMode(nextMode: EntryMode) {
+    setMode(nextMode);
+    if (nextMode !== "transfer") {
+      const nextCats = getCategoriesForType(nextMode);
+      if (!nextCats.includes(category)) {
+        setCategory(nextCats[0]);
+      }
     }
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const amount = parseAmountInput(amountText);
-    if (!Number.isFinite(amount) || amount <= 0) {
+    const parsedAmount = parseAmountInput(amountText);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setError("ใส่ยอดเงินที่มากกว่า 0");
       return;
     }
 
     setError(null);
+    const isTransfer = mode === "transfer";
+    const txType = mode === "income" ? "income" : "expense";
     const saved = await onSubmit({
-      amount: Math.round(amount * 100) / 100,
-      type,
-      category,
-      note: note.trim() || null,
+      amount: Math.round(parsedAmount * 100) / 100,
+      type: txType,
+      category: isTransfer ? TRANSFER_CATEGORY : category,
+      note: note.trim() ? note.trim() : null,
       slip_hash: null,
       transaction_date: customDate ? localDateTimeInputToIso(customDate) : new Date().toISOString(),
       category_confirmed: true,
+      is_transfer: isTransfer,
     });
+
     if (saved) onClose();
   }
 
   return (
     <Modal open={open} title="จดรายการ" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
-        <TypeSwitch value={type} onChange={handleSwitchType} />
+        <TypeSwitch value={mode} showTransfer disabled={submitting} onChange={handleSwitchMode} />
 
         <div>
           <label htmlFor="quick-amount" className="label">
@@ -80,14 +94,33 @@ export function QuickEntryModal({ open, submitting, onClose, onSubmit }: QuickEn
           />
         </div>
 
-        <div>
-          <p className="label">หมวด</p>
-          <CategoryPicker type={type} value={category} disabled={submitting} onChange={setCategory} />
-        </div>
+        {mode === "transfer" ? (
+          <div className="flex items-start gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-3 text-[13.5px] text-[var(--text-muted)]">
+            <span
+              className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+              style={{ backgroundColor: "var(--cat-transfer-bg)", color: "var(--cat-transfer-fg)" }}
+            >
+              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <p className="leading-relaxed">
+              <strong className="font-semibold text-[var(--text-ink)]">โอนระหว่างบัญชีตัวเอง</strong>{" "}
+              จะไม่ถูกนับรวมในยอดรายจ่ายและงบ และระบบจะจำชื่อบัญชีปลายทางให้อัตโนมัติครั้งถัดไป
+            </p>
+          </div>
+        ) : (
+          <div>
+            <p className="label">หมวด</p>
+            <CategoryPicker type={mode} value={category} disabled={submitting} onChange={setCategory} />
+          </div>
+        )}
 
         <div>
           <label htmlFor="quick-note" className="label">
-            {type === "income" ? "ได้จากใคร (ไม่ใส่ก็ได้)" : "จ่ายให้ใคร หรือค่าอะไร (ไม่ใส่ก็ได้)"}
+            {mode === "income"
+              ? "ได้จากใคร (ไม่ใส่ก็ได้)"
+              : mode === "transfer"
+                ? "โอนไปบัญชีไหน (ไม่ใส่ก็ได้)"
+                : "จ่ายให้ใคร หรือค่าอะไร (ไม่ใส่ก็ได้)"}
           </label>
           <input
             id="quick-note"
@@ -95,7 +128,13 @@ export function QuickEntryModal({ open, submitting, onClose, onSubmit }: QuickEn
             maxLength={300}
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            placeholder={type === "income" ? "เช่น เงินเดือน" : "เช่น ข้าวเที่ยง"}
+            placeholder={
+              mode === "income"
+                ? "เช่น เงินเดือน"
+                : mode === "transfer"
+                  ? "เช่น ออมทรัพย์ SCB หรือ TrueMoney"
+                  : "เช่น ข้าวเที่ยง"
+            }
             disabled={submitting}
             className="field"
           />

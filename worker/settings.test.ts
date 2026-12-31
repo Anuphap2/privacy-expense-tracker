@@ -11,6 +11,7 @@ function createFakeSettingsD1(
     amount: number;
     type: "income" | "expense";
     transaction_date: string;
+    is_transfer?: number;
   }> = []
 ): D1Database {
   const sqlite = new DatabaseSync(":memory:");
@@ -20,15 +21,23 @@ function createFakeSettingsD1(
     "0003_transaction_source.sql",
     "0004_app_settings.sql",
     "0005_multi_user_auth.sql",
+    "0006_rules_and_transfers.sql",
   ]) {
     sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
   }
   const insert = sqlite.prepare(
-    `INSERT INTO transactions (id, user_id, amount, type, category, transaction_date)
-     VALUES (?, ?, ?, ?, 'ทั่วไป', ?)`
+    `INSERT INTO transactions (id, user_id, amount, type, category, transaction_date, is_transfer)
+     VALUES (?, ?, ?, ?, 'ทั่วไป', ?, ?)`
   );
   initialTransactions.forEach((tx, idx) => {
-    insert.run(`tx-${idx + 1}`, tx.user_id ?? "owner", tx.amount, tx.type, tx.transaction_date);
+    insert.run(
+      `tx-${idx + 1}`,
+      tx.user_id ?? "owner",
+      tx.amount,
+      tx.type,
+      tx.transaction_date,
+      tx.is_transfer ?? 0
+    );
   });
 
   const db = {
@@ -81,12 +90,13 @@ describe("settings & daily budget API", () => {
     expect(range.endUtc).toBe("2026-12-31T17:00:00.000Z");
   });
 
-  it("saves, reads, computes remaining_today, and clears daily_budget", async () => {
+  it("saves, reads, computes remaining_today/monthly/category budgets, and excludes transfers", async () => {
     const { startUtc } = getBangkokTodayRangeUtc();
     const insideToday = new Date(new Date(startUtc).getTime() + 60 * 60 * 1000).toISOString();
     const db = createFakeSettingsD1([
       { amount: 120.5, type: "expense", transaction_date: insideToday },
       { amount: 500, type: "income", transaction_date: insideToday },
+      { amount: 9000, type: "expense", transaction_date: insideToday, is_transfer: 1 },
       { user_id: "other-user", amount: 9999, type: "expense", transaction_date: insideToday },
     ]);
     const env = { DB: db } as Env;
@@ -96,9 +106,12 @@ describe("settings & daily budget API", () => {
     expect(initialRes.status).toBe(200);
     expect(await initialRes.json()).toMatchObject({
       daily_budget: null,
+      monthly_budget: null,
+      category_budgets: {},
       today_expense: 120.5,
       today_income: 500,
       remaining_today: null,
+      month_expense: 120.5,
     });
 
     const invalidRes = await app.request(
@@ -117,17 +130,34 @@ describe("settings & daily budget API", () => {
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ daily_budget: 300 }),
+        body: JSON.stringify({
+          daily_budget: 300,
+          monthly_budget: 10000,
+          category_budgets: { อาหาร: 4000, ช้อปปิ้ง: 2000 },
+        }),
       },
       env
     );
     expect(setRes.status).toBe(200);
-    expect(await setRes.json()).toMatchObject({
+    const body = (await setRes.json()) as {
+      daily_budget: number;
+      monthly_budget: number;
+      remaining_month: number;
+      safe_daily_spend: number;
+      days_remaining_in_month: number;
+      category_budgets: Record<string, number>;
+    };
+    expect(body).toMatchObject({
       daily_budget: 300,
+      monthly_budget: 10000,
       today_expense: 120.5,
       remaining_today: 179.5,
+      remaining_month: 9879.5,
+      category_budgets: { อาหาร: 4000, ช้อปปิ้ง: 2000 },
     });
+    expect(body.safe_daily_spend).toBeGreaterThan(0);
 
+    // Partial update clears daily_budget without clobbering monthly_budget or category_budgets
     const clearRes = await app.request(
       "/",
       {
@@ -141,6 +171,8 @@ describe("settings & daily budget API", () => {
     expect(await clearRes.json()).toMatchObject({
       daily_budget: null,
       remaining_today: null,
+      monthly_budget: 10000,
+      category_budgets: { อาหาร: 4000, ช้อปปิ้ง: 2000 },
     });
   });
 });

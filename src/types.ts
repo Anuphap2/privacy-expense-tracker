@@ -1,5 +1,7 @@
 export type TransactionType = "income" | "expense";
 
+export type EntryMode = "expense" | "income" | "transfer";
+
 export type AuthProvider = "google" | "local" | "guest" | "owner";
 
 export interface AuthUser {
@@ -36,6 +38,8 @@ export interface Transaction {
   created_at: string;
   /** 1 when the user picked the category, 0 when it was filled in automatically. */
   category_confirmed?: number;
+  /** 1 when this row is a self-transfer excluded from income/expense/budget totals. */
+  is_transfer?: number;
 }
 
 export interface MonthlySummary {
@@ -51,13 +55,35 @@ export interface TransactionsResponse {
   transactions: Transaction[];
 }
 
+export interface SearchTransactionsResponse {
+  query: string;
+  summary: MonthlySummary;
+  transactions: Transaction[];
+}
+
 export interface DailyBudgetSnapshot {
   daily_budget: number | null;
+  monthly_budget?: number | null;
+  category_budgets?: Record<string, number>;
   today_date: string;
   today_expense: number;
   today_income: number;
   today_count: number;
   remaining_today: number | null;
+  current_month?: string;
+  month_expense?: number;
+  month_income?: number;
+  month_balance?: number;
+  month_count?: number;
+  remaining_month?: number | null;
+  days_remaining_in_month?: number;
+  safe_daily_spend?: number | null;
+}
+
+export interface BudgetSettingsUpdate {
+  daily_budget?: number | null;
+  monthly_budget?: number | null;
+  category_budgets?: Record<string, number>;
 }
 
 export interface MonthlyAnalyticsPoint {
@@ -95,6 +121,7 @@ export interface CreateTransactionInput {
   slip_hash?: string | null;
   transaction_date: string;
   category_confirmed?: boolean;
+  is_transfer?: boolean;
 }
 
 export interface UpdateTransactionInput {
@@ -104,6 +131,7 @@ export interface UpdateTransactionInput {
   note?: string | null;
   transaction_date?: string;
   category_confirmed?: boolean;
+  is_transfer?: boolean;
 }
 
 export interface ParsedSlipData {
@@ -135,6 +163,8 @@ export const INCOME_CATEGORIES = [
   "รายรับอื่น",
 ] as const;
 
+export const TRANSFER_CATEGORY = "โอนเอง";
+
 export const DEFAULT_CATEGORIES = [...EXPENSE_CATEGORIES] as const;
 
 export function getCategoriesForType(type: TransactionType): readonly string[] {
@@ -145,8 +175,17 @@ export function getCategoriesForType(type: TransactionType): readonly string[] {
 export const UNCATEGORIZED_LABEL = "รอจัดหมวด";
 export const UNCATEGORIZED_FILTER = "__uncategorized__";
 
+export function isTransferTransaction(tx: Pick<Transaction, "is_transfer">): boolean {
+  return Boolean(tx.is_transfer);
+}
+
 export function isUncategorizedExpense(
-  tx: Pick<Transaction, "type" | "category" | "category_confirmed">
+  tx: Pick<Transaction, "type" | "category" | "category_confirmed" | "is_transfer">
 ): boolean {
-  return tx.type === "expense" && !tx.category_confirmed && (tx.category === "ทั่วไป" || tx.category === "อื่นๆ" || !tx.category.trim());
+  if (tx.is_transfer) return false;
+  return (
+    tx.type === "expense" &&
+    !tx.category_confirmed &&
+    (tx.category === "ทั่วไป" || tx.category === "อื่นๆ" || !tx.category.trim())
+  );
 }

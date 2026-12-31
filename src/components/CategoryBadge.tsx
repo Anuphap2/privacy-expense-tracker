@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Banknote,
   Briefcase,
   Car,
@@ -27,6 +28,7 @@ export interface CategoryVisual {
     | "family"
     | "bonus"
     | "otherIncome"
+    | "transfer"
     | "general"
     | "pending";
 }
@@ -42,6 +44,7 @@ const CATEGORY_MAP: Record<string, CategoryVisual> = {
   ครอบครัวโอน: { bgVar: "var(--cat-income-bg)", fgVar: "var(--cat-income-fg)", icon: "family" },
   โบนัส: { bgVar: "var(--cat-income-bg)", fgVar: "var(--cat-income-fg)", icon: "bonus" },
   รายรับอื่น: { bgVar: "var(--cat-income-bg)", fgVar: "var(--cat-income-fg)", icon: "otherIncome" },
+  โอนเอง: { bgVar: "var(--cat-transfer-bg)", fgVar: "var(--cat-transfer-fg)", icon: "transfer" },
   ทั่วไป: { bgVar: "var(--cat-general-bg)", fgVar: "var(--cat-general-fg)", icon: "general" },
   รอจัดหมวด: { bgVar: "var(--warn-tint)", fgVar: "var(--warn)", icon: "pending" },
 };
@@ -72,6 +75,8 @@ function renderCategoryIcon(icon: CategoryVisual["icon"], className: string) {
       return <Gift className={className} aria-hidden="true" />;
     case "otherIncome":
       return <Wallet className={className} aria-hidden="true" />;
+    case "transfer":
+      return <ArrowLeftRight className={className} aria-hidden="true" />;
     case "pending":
       return <HelpCircle className={className} aria-hidden="true" />;
     default:
@@ -79,8 +84,21 @@ function renderCategoryIcon(icon: CategoryVisual["icon"], className: string) {
   }
 }
 
-export function CategoryIcon({ category, className }: { category: string; className: string }) {
-  return renderCategoryIcon(getCategoryVisual(category).icon, className);
+export function CategoryIcon({
+  category,
+  className,
+  tinted = false,
+}: {
+  category: string;
+  className: string;
+  tinted?: boolean;
+}) {
+  const visual = getCategoryVisual(category);
+  return (
+    <span className="inline-flex shrink-0 items-center justify-center" style={tinted ? { color: visual.fgVar } : undefined}>
+      {renderCategoryIcon(visual.icon, className)}
+    </span>
+  );
 }
 
 export function CategoryIconTile({ category, size = "md" }: { category: string; size?: "sm" | "md" }) {
@@ -88,7 +106,7 @@ export function CategoryIconTile({ category, size = "md" }: { category: string; 
   return (
     <span
       style={{ backgroundColor: visual.bgVar, color: visual.fgVar }}
-      className={`cat-tile inline-flex shrink-0 items-center justify-center rounded-xl ${
+      className={`cat-tile inline-flex shrink-0 items-center justify-center rounded-[14px] ${
         size === "sm" ? "h-9 w-9" : "h-11 w-11"
       }`}
     >

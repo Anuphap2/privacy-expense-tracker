@@ -1,22 +1,28 @@
 import { useRef, type ChangeEvent } from "react";
-import { getCategoriesForType, type TransactionType } from "../types";
+import { getCategoriesForType, type EntryMode, type TransactionType } from "../types";
 import { formatAmountInput } from "../lib/format";
 import { CategoryIcon } from "./CategoryBadge";
 
-interface TypeSwitchProps {
-  value: TransactionType;
+interface TypeSwitchProps<T extends EntryMode = TransactionType> {
+  value: T;
   disabled?: boolean;
-  onChange: (type: TransactionType) => void;
+  showTransfer?: boolean;
+  onChange: (type: T) => void;
 }
 
-export function TypeSwitch({ value, disabled, onChange }: TypeSwitchProps) {
+export function TypeSwitch<T extends EntryMode = TransactionType>({
+  value,
+  disabled,
+  showTransfer = false,
+  onChange,
+}: TypeSwitchProps<T>) {
   return (
     <div className="seg" role="group" aria-label="ประเภทรายการ">
       <button
         type="button"
         disabled={disabled}
         aria-pressed={value === "expense"}
-        onClick={() => onChange("expense")}
+        onClick={() => onChange("expense" as T)}
       >
         รายจ่าย
       </button>
@@ -24,10 +30,20 @@ export function TypeSwitch({ value, disabled, onChange }: TypeSwitchProps) {
         type="button"
         disabled={disabled}
         aria-pressed={value === "income"}
-        onClick={() => onChange("income")}
+        onClick={() => onChange("income" as T)}
       >
         รายรับ
       </button>
+      {showTransfer && (
+        <button
+          type="button"
+          disabled={disabled}
+          aria-pressed={value === "transfer"}
+          onClick={() => onChange("transfer" as T)}
+        >
+          โอนเอง
+        </button>
+      )}
     </div>
   );
 }
@@ -43,19 +59,26 @@ interface CategoryPickerProps {
 export function CategoryPicker({ type, value, disabled, onChange }: CategoryPickerProps) {
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label="เลือกหมวดหมู่">
-      {getCategoriesForType(type).map((category) => (
-        <button
-          key={category}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange(category)}
-          aria-pressed={value === category}
-          className="chip"
-        >
-          <CategoryIcon category={category} className="h-[18px] w-[18px] shrink-0" />
-          {category}
-        </button>
-      ))}
+      {getCategoriesForType(type).map((category) => {
+        const selected = value === category;
+        return (
+          <button
+            key={category}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(category)}
+            aria-pressed={selected}
+            className="chip"
+          >
+            <CategoryIcon
+              category={category}
+              tinted={!selected}
+              className="h-[18px] w-[18px] shrink-0"
+            />
+            {category}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -133,7 +156,7 @@ export function AmountInput({
       <span
         aria-hidden="true"
         className="pointer-events-none absolute left-4 font-bold text-[var(--text-muted)]"
-        style={{ fontSize: size === "lg" ? 26 : 22 }}
+        style={{ fontSize: size === "lg" ? 24 : 20 }}
       >
         ฿
       </span>
@@ -149,7 +172,7 @@ export function AmountInput({
         value={value}
         onChange={handleChange}
         placeholder={placeholder}
-        className="field"
+        className="field tracking-tight"
         style={{ height, fontSize, fontWeight: 700, paddingLeft: size === "lg" ? 40 : 36 }}
       />
     </div>

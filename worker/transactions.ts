@@ -12,6 +12,7 @@ interface TransactionRow {
   transaction_date: string;
   created_at: string;
   category_confirmed: number;
+  is_transfer?: number;
 }
 
 const MONTH_REGEX = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -37,7 +38,7 @@ export const SLIP_REIMPORT_AGE_MS = 10 * 60 * 1000;
 
 const GENERIC_SLIP_NOTE_REGEX =
   /^(?:สลิป(?:\s+.+)?|แจ้งเตือน(?:\s+.+)?|เงินเข้า(?:\s*\([^)]+\))?|โอนเงิน(?:สำเร็จ)?)$/i;
-const COUNTERPARTY_PREFIX_REGEX = /^(?:โอนให้|รับเงินจาก|ไปยัง|จาก)\s+/i;
+const COUNTERPARTY_PREFIX_REGEX = /^(?:โอนให้|รับเงินจาก|จ่ายให้|ชำระให้|ไปยัง|จาก)\s+/i;
 const HONORIFIC_PREFIX_REGEX =
   /^(?:นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.|คุณ|บจก\.?|บมจ\.?|หจก\.?|บริษัท|ร้าน|mr\.?|mrs\.?|ms\.?|miss)\s*/i;
 
@@ -144,7 +145,7 @@ function parseCategory(raw: unknown): string | null {
 }
 
 /** Returns undefined when the field was not sent and null when it is not a boolean. */
-function parseConfirmed(raw: unknown): 0 | 1 | undefined | null {
+function parseBooleanFlag(raw: unknown): 0 | 1 | undefined | null {
   if (raw === undefined) {
     return undefined;
   }
@@ -203,6 +204,55 @@ function parseSource(raw: unknown, slipHash: string | null): "notification" | "s
   return slipHash ? "slip" : null;
 }
 
+async function lookupCategoryRule(
+  db: D1Database,
+  userId: string,
+  note: string | null
+): Promise<{ category: string; is_transfer: number } | null> {
+  const key = extractCounterpartyKey(note);
+  if (!key) return null;
+  try {
+    const row = await db
+      .prepare(
+        `SELECT category, is_transfer FROM category_rules
+         WHERE user_id = ? AND recipient_key = ? LIMIT 1`
+      )
+      .bind(userId, key)
+      .first<{ category: string; is_transfer: number }>();
+    return row ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveCategoryRule(
+  db: D1Database,
+  userId: string,
+  note: string | null,
+  category: string,
+  isTransfer: 0 | 1
+): Promise<void> {
+  const key = extractCounterpartyKey(note);
+  if (!key) return;
+  try {
+    await db
+      .prepare(
+        `INSERT INTO category_rules (user_id, recipient_key, category, is_transfer, updated_at)
+         VALUES (?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(user_id, recipient_key)
+         DO UPDATE SET category = excluded.category, is_transfer = excluded.is_transfer, updated_at = datetime('now')`
+      )
+      .bind(userId, key, category, isTransfer)
+      .run();
+  } catch {
+    // non-fatal if table unavailable in isolated test fakes
+  }
+}
+
+function escapeLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
 export const transactionsRoute = new Hono<AppBindings>();
 
 transactionsRoute.use("*", async (c, next) => {
@@ -221,7 +271,7 @@ transactionsRoute.get("/", async (c) => {
   }
 
   const { results } = await c.env.DB.prepare(
-    `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed
+    `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed, COALESCE(is_transfer, 0) AS is_transfer
      FROM transactions
      WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?
      ORDER BY transaction_date DESC, created_at DESC`
@@ -232,6 +282,7 @@ transactionsRoute.get("/", async (c) => {
   let income = 0;
   let expense = 0;
   for (const row of results) {
+    if (row.is_transfer) continue;
     if (row.type === "income") {
       income += row.amount;
     } else {
@@ -248,6 +299,66 @@ transactionsRoute.get("/", async (c) => {
       expense: round2(expense),
       balance: round2(income - expense),
       count: results.length,
+    },
+    transactions: results,
+  });
+});
+
+transactionsRoute.get("/search", async (c) => {
+  const userId = c.get("userId");
+  const rawQuery = (c.req.query("q") ?? "").trim();
+  if (!rawQuery) {
+    return c.json({ error: "กรุณาระบุคำค้นหา" }, 400);
+  }
+  const cleanQuery = rawQuery.slice(0, 100);
+  const limitRaw = Number.parseInt(c.req.query("limit") ?? "60", 10);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 200) : 60;
+  const pattern = `%${escapeLikePattern(cleanQuery.toLowerCase())}%`;
+  const numericPattern = `%${escapeLikePattern(cleanQuery.replace(/,/g, ""))}%`;
+
+  const [{ results }, totals] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed, COALESCE(is_transfer, 0) AS is_transfer
+       FROM transactions
+       WHERE user_id = ?
+         AND (
+           LOWER(COALESCE(note, '')) LIKE ? ESCAPE '\\'
+           OR LOWER(category) LIKE ? ESCAPE '\\'
+           OR CAST(amount AS TEXT) LIKE ? ESCAPE '\\'
+         )
+       ORDER BY transaction_date DESC, created_at DESC
+       LIMIT ?`
+    )
+      .bind(userId, pattern, pattern, numericPattern, limit)
+      .all<TransactionRow>(),
+    c.env.DB.prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN COALESCE(is_transfer, 0) = 0 AND type = 'income' THEN amount ELSE 0 END), 0) AS income,
+         COALESCE(SUM(CASE WHEN COALESCE(is_transfer, 0) = 0 AND type != 'income' THEN amount ELSE 0 END), 0) AS expense,
+         COUNT(*) AS total_matches
+       FROM transactions
+       WHERE user_id = ?
+         AND (
+           LOWER(COALESCE(note, '')) LIKE ? ESCAPE '\\'
+           OR LOWER(category) LIKE ? ESCAPE '\\'
+           OR CAST(amount AS TEXT) LIKE ? ESCAPE '\\'
+         )`
+    )
+      .bind(userId, pattern, pattern, numericPattern)
+      .first<{ income: number; expense: number; total_matches: number }>(),
+  ]);
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const income = round2(Number(totals?.income ?? 0));
+  const expense = round2(Number(totals?.expense ?? 0));
+
+  return c.json({
+    query: cleanQuery,
+    summary: {
+      income,
+      expense,
+      balance: round2(income - expense),
+      count: Number(totals?.total_matches ?? results.length),
     },
     transactions: results,
   });
@@ -284,7 +395,7 @@ transactionsRoute.get("/analytics", async (c) => {
          COALESCE(SUM(CASE WHEN type != 'income' THEN amount ELSE 0 END), 0) AS expense,
          COUNT(*) AS count
        FROM transactions
-       WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?
+       WHERE user_id = ? AND COALESCE(is_transfer, 0) = 0 AND transaction_date >= ? AND transaction_date < ?
        GROUP BY bucket`
     )
       .bind(userId, yearRange.startUtc, yearRange.endUtc)
@@ -296,7 +407,7 @@ transactionsRoute.get("/analytics", async (c) => {
          COALESCE(SUM(CASE WHEN type != 'income' THEN amount ELSE 0 END), 0) AS expense,
          COUNT(*) AS count
        FROM transactions
-       WHERE user_id = ? AND transaction_date >= ? AND transaction_date < ?
+       WHERE user_id = ? AND COALESCE(is_transfer, 0) = 0 AND transaction_date >= ? AND transaction_date < ?
        GROUP BY bucket`
     )
       .bind(userId, monthRange.startUtc, monthRange.endUtc)
@@ -402,15 +513,23 @@ transactionsRoute.post("/", async (c) => {
     return c.json({ error: "ประเภทรายการต้องเป็น income หรือ expense" }, 400);
   }
 
-  const category = body.category === undefined ? "ทั่วไป" : parseCategory(body.category);
+  const parsedTransfer = parseBooleanFlag(body.is_transfer);
+  if (parsedTransfer === null) {
+    return c.json({ error: "is_transfer ต้องเป็น true หรือ false" }, 400);
+  }
+  let isTransfer: 0 | 1 = parsedTransfer ?? 0;
+
+  let category =
+    body.category === undefined ? (isTransfer ? "โอนเอง" : "ทั่วไป") : parseCategory(body.category);
   if (!category) {
     return c.json({ error: "กรุณาระบุหมวดหมู่ให้ถูกต้อง (ไม่เกิน 50 ตัวอักษร)" }, 400);
   }
 
-  const categoryConfirmed = parseConfirmed(body.category_confirmed);
-  if (categoryConfirmed === null) {
+  const parsedConfirmed = parseBooleanFlag(body.category_confirmed);
+  if (parsedConfirmed === null) {
     return c.json({ error: "category_confirmed ต้องเป็น true หรือ false" }, 400);
   }
+  let categoryConfirmed: 0 | 1 = parsedConfirmed ?? (isTransfer ? 1 : 0);
 
   const note = parseNote(body.note) ?? null;
 
@@ -547,11 +666,21 @@ transactionsRoute.post("/", async (c) => {
     }
   }
 
+  // Server-side auto-categorize & self-transfer rule matching for auto-captured expenses
+  if (type === "expense" && isTransfer === 0 && categoryConfirmed === 0 && note) {
+    const rule = await lookupCategoryRule(c.env.DB, userId, note);
+    if (rule) {
+      category = rule.category;
+      isTransfer = rule.is_transfer ? 1 : 0;
+      categoryConfirmed = 1;
+    }
+  }
+
   const id = crypto.randomUUID();
   try {
     await c.env.DB.prepare(
-      `INSERT INTO transactions (id, user_id, amount, type, category, note, slip_hash, source, transaction_date, category_confirmed)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO transactions (id, user_id, amount, type, category, note, slip_hash, source, transaction_date, category_confirmed, is_transfer)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         id,
@@ -563,7 +692,8 @@ transactionsRoute.post("/", async (c) => {
         slipHash,
         source,
         transactionDate,
-        categoryConfirmed ?? 0
+        categoryConfirmed,
+        isTransfer
       )
       .run();
   } catch (err) {
@@ -580,8 +710,12 @@ transactionsRoute.post("/", async (c) => {
     throw err;
   }
 
+  if (categoryConfirmed === 1 && note && (type === "expense" || isTransfer === 1)) {
+    await saveCategoryRule(c.env.DB, userId, note, category, isTransfer);
+  }
+
   const created = await c.env.DB.prepare(
-    `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed
+    `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed, COALESCE(is_transfer, 0) AS is_transfer
      FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`
   )
     .bind(id, userId)
@@ -593,6 +727,7 @@ transactionsRoute.post("/", async (c) => {
       id,
       type,
       category,
+      isTransfer,
       hasSlipHash: Boolean(slipHash),
     })
   );
@@ -608,7 +743,7 @@ transactionsRoute.put("/:id", async (c) => {
   }
 
   const existing = await c.env.DB.prepare(
-    `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed
+    `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed, COALESCE(is_transfer, 0) AS is_transfer
      FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`
   )
     .bind(id, userId)
@@ -635,16 +770,22 @@ transactionsRoute.put("/:id", async (c) => {
     return c.json({ error: "ประเภทรายการต้องเป็น income หรือ expense" }, 400);
   }
 
+  const parsedTransfer = parseBooleanFlag(body.is_transfer);
+  if (parsedTransfer === null) {
+    return c.json({ error: "is_transfer ต้องเป็น true หรือ false" }, 400);
+  }
+  const nextIsTransfer: 0 | 1 = parsedTransfer ?? (existing.is_transfer ? 1 : 0);
+
   const nextCategory = body.category === undefined ? existing.category : parseCategory(body.category);
   if (!nextCategory) {
     return c.json({ error: "กรุณาระบุหมวดหมู่ให้ถูกต้อง" }, 400);
   }
 
-  const parsedConfirmed = parseConfirmed(body.category_confirmed);
+  const parsedConfirmed = parseBooleanFlag(body.category_confirmed);
   if (parsedConfirmed === null) {
     return c.json({ error: "category_confirmed ต้องเป็น true หรือ false" }, 400);
   }
-  const nextConfirmed = parsedConfirmed ?? existing.category_confirmed;
+  const nextConfirmed: 0 | 1 = parsedConfirmed ?? (nextIsTransfer ? 1 : existing.category_confirmed ? 1 : 0);
 
   const parsedNote = parseNote(body.note);
   const nextNote = parsedNote === undefined ? existing.note : parsedNote;
@@ -659,14 +800,18 @@ transactionsRoute.put("/:id", async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE transactions
-     SET amount = ?, type = ?, category = ?, note = ?, transaction_date = ?, category_confirmed = ?
+     SET amount = ?, type = ?, category = ?, note = ?, transaction_date = ?, category_confirmed = ?, is_transfer = ?
      WHERE id = ? AND user_id = ?`
   )
-    .bind(nextAmount, nextType, nextCategory, nextNote, nextDate, nextConfirmed, id, userId)
+    .bind(nextAmount, nextType, nextCategory, nextNote, nextDate, nextConfirmed, nextIsTransfer, id, userId)
     .run();
 
+  if (nextConfirmed === 1 && nextNote && (nextType === "expense" || nextIsTransfer === 1)) {
+    await saveCategoryRule(c.env.DB, userId, nextNote, nextCategory, nextIsTransfer);
+  }
+
   const updated = await c.env.DB.prepare(
-    `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed
+    `SELECT id, amount, type, category, note, slip_hash, transaction_date, created_at, category_confirmed, COALESCE(is_transfer, 0) AS is_transfer
      FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`
   )
     .bind(id, userId)

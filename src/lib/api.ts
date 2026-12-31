@@ -2,8 +2,10 @@ import type {
   AnalyticsResponse,
   AuthStatusResponse,
   AuthUser,
+  BudgetSettingsUpdate,
   CreateTransactionInput,
   DailyBudgetSnapshot,
+  SearchTransactionsResponse,
   Transaction,
   TransactionsResponse,
   UpdateTransactionInput,
@@ -175,9 +177,23 @@ export async function fetchDailyBudget(): Promise<DailyBudgetSnapshot> {
 }
 
 export async function updateDailyBudget(dailyBudget: number | null): Promise<DailyBudgetSnapshot> {
+  return updateBudgetSettings({ daily_budget: dailyBudget });
+}
+
+export async function updateBudgetSettings(input: BudgetSettingsUpdate): Promise<DailyBudgetSnapshot> {
   return requestJson<DailyBudgetSnapshot>("/api/settings", {
     method: "PUT",
-    body: JSON.stringify({ daily_budget: dailyBudget }),
+    body: JSON.stringify(input),
+  });
+}
+
+export async function searchTransactions(
+  query: string,
+  limit = 60
+): Promise<SearchTransactionsResponse> {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  return requestJson<SearchTransactionsResponse>(`/api/transactions/search?${params.toString()}`, {
+    method: "GET",
   });
 }
 

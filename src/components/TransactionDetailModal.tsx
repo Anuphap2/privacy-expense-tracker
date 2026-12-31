@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Trash2 } from "lucide-react";
+import { ArrowLeftRight, Trash2 } from "lucide-react";
 import {
   getCategoriesForType,
+  isTransferTransaction,
   isUncategorizedExpense,
+  TRANSFER_CATEGORY,
   UNCATEGORIZED_LABEL,
+  type EntryMode,
   type Transaction,
-  type TransactionType,
   type UpdateTransactionInput,
 } from "../types";
 import { normalizeRecipientKey, rememberRecipientCategory } from "../lib/categoryMemory";
@@ -36,7 +38,7 @@ export function TransactionDetailModal({
   onSave,
   onDelete,
 }: TransactionDetailModalProps) {
-  const [type, setType] = useState<TransactionType>("expense");
+  const [mode, setMode] = useState<EntryMode>("expense");
   const [amountText, setAmountText] = useState("");
   const [category, setCategory] = useState("ทั่วไป");
   const [categoryPicked, setCategoryPicked] = useState(false);
@@ -47,23 +49,30 @@ export function TransactionDetailModal({
 
   useEffect(() => {
     if (!transaction) return;
-    setType(transaction.type);
+    const transfer = isTransferTransaction(transaction);
+    setMode(transfer ? "transfer" : transaction.type);
     setAmountText(formatNumberInputFromValue(transaction.amount));
-    setCategory(transaction.category);
-    setCategoryPicked(!isUncategorizedExpense(transaction));
+    setCategory(transfer ? TRANSFER_CATEGORY : transaction.category);
+    setCategoryPicked(transfer || !isUncategorizedExpense(transaction));
     setNote(transaction.note ?? "");
     setDateTimeInput(isoToLocalDateTimeInput(transaction.transaction_date));
     setConfirmingDelete(false);
     setError(null);
   }, [transaction]);
 
-  const pending = type === "expense" && category === "ทั่วไป" && !categoryPicked;
+  const pending = mode === "expense" && category === "ทั่วไป" && !categoryPicked;
 
-  function handleTypeSwitch(nextType: TransactionType) {
-    setType(nextType);
-    const nextCats = getCategoriesForType(nextType);
+  function handleModeSwitch(nextMode: EntryMode) {
+    setMode(nextMode);
+    if (nextMode === "transfer") {
+      setCategory(TRANSFER_CATEGORY);
+      setCategoryPicked(true);
+      return;
+    }
+    const nextCats = getCategoriesForType(nextMode);
     if (!nextCats.includes(category)) {
       setCategory(nextCats[0]);
+      setCategoryPicked(true);
     }
   }
 
@@ -79,17 +88,24 @@ export function TransactionDetailModal({
 
     setError(null);
     const trimmedNote = note.trim() ? note.trim() : null;
-    if (type === "expense" && !pending && normalizeRecipientKey(trimmedNote)) {
-      rememberRecipientCategory(trimmedNote, category);
+    const isTransfer = mode === "transfer";
+    const txType = mode === "income" ? "income" : "expense";
+    const nextCategory = isTransfer
+      ? TRANSFER_CATEGORY
+      : category.trim() || (txType === "income" ? "รายรับอื่น" : "ทั่วไป");
+
+    if (txType === "expense" && !isTransfer && !pending && normalizeRecipientKey(trimmedNote)) {
+      rememberRecipientCategory(trimmedNote, nextCategory);
     }
 
     await onSave(transaction.id, {
       amount: Math.round(parsedAmount * 100) / 100,
-      type,
-      category: category.trim() || (type === "income" ? "รายรับอื่น" : "ทั่วไป"),
+      type: txType,
+      category: nextCategory,
       note: trimmedNote,
       transaction_date: localDateTimeInputToIso(dateTimeInput),
-      category_confirmed: !pending,
+      category_confirmed: isTransfer ? true : !pending,
+      is_transfer: isTransfer,
     });
   }
 
@@ -97,7 +113,12 @@ export function TransactionDetailModal({
     <Modal open={Boolean(transaction)} title="แก้รายการ" onClose={onClose}>
       {transaction && (
         <form onSubmit={handleSubmit} className="space-y-4">
-          <TypeSwitch value={type} disabled={saving || deleting} onChange={handleTypeSwitch} />
+          <TypeSwitch
+            value={mode}
+            showTransfer
+            disabled={saving || deleting}
+            onChange={handleModeSwitch}
+          />
 
           <div>
             <label htmlFor="detail-amount" className="label">
@@ -112,25 +133,44 @@ export function TransactionDetailModal({
             />
           </div>
 
-          <div>
-            <p className="label">
-              หมวด
-              {pending && <span className="ml-2 text-[var(--warn)]">{UNCATEGORIZED_LABEL}</span>}
-            </p>
-            <CategoryPicker
-              type={type}
-              value={pending ? null : category}
-              disabled={saving || deleting}
-              onChange={(next) => {
-                setCategory(next);
-                setCategoryPicked(true);
-              }}
-            />
-          </div>
+          {mode === "transfer" ? (
+            <div className="flex items-start gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-3 text-[13.5px] text-[var(--text-muted)]">
+              <span
+                className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                style={{ backgroundColor: "var(--cat-transfer-bg)", color: "var(--cat-transfer-fg)" }}
+              >
+                <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <p className="leading-relaxed">
+                <strong className="font-semibold text-[var(--text-ink)]">โอนระหว่างบัญชีตัวเอง</strong>{" "}
+                ไม่นับในยอดรายจ่ายและงบ ระบบจะจำชื่อบัญชีนี้ให้ครั้งถัดไปอัตโนมัติ
+              </p>
+            </div>
+          ) : (
+            <div>
+              <p className="label">
+                หมวด
+                {pending && <span className="ml-2 text-[var(--warn)]">{UNCATEGORIZED_LABEL}</span>}
+              </p>
+              <CategoryPicker
+                type={mode}
+                value={pending ? null : category}
+                disabled={saving || deleting}
+                onChange={(next) => {
+                  setCategory(next);
+                  setCategoryPicked(true);
+                }}
+              />
+            </div>
+          )}
 
           <div>
             <label htmlFor="detail-note" className="label">
-              {type === "income" ? "ได้จากใคร" : "จ่ายให้ใคร หรือค่าอะไร"}
+              {mode === "income"
+                ? "ได้จากใคร"
+                : mode === "transfer"
+                  ? "โอนไปบัญชีไหน"
+                  : "จ่ายให้ใคร หรือค่าอะไร"}
             </label>
             <input
               id="detail-note"

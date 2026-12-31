@@ -21,10 +21,15 @@ interface StoredRow {
   transaction_date: string;
   created_at: string;
   category_confirmed: number;
+  is_transfer?: number;
 }
 
 function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?: string }> = []): D1Database {
-  const rows: StoredRow[] = initialRows.map((r) => ({ ...r, user_id: r.user_id ?? "owner" }));
+  const rows: StoredRow[] = initialRows.map((r) => ({
+    ...r,
+    user_id: r.user_id ?? "owner",
+    is_transfer: r.is_transfer ?? 0,
+  }));
 
   const db = {
     prepare(sql: string) {
@@ -35,6 +40,9 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
           return stmt;
         },
         async first<T>() {
+          if (sql.includes("FROM category_rules")) {
+            return null;
+          }
           if (sql.includes("WHERE user_id = ? AND slip_hash = ?")) {
             const [userId, hash] = bindings as [string, string];
             return (rows.find((r) => r.user_id === userId && r.slip_hash === hash) as T | undefined) ?? null;
@@ -93,7 +101,9 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
             const [userId, start, end] = bindings as [string, string, string];
             const map = new Map<string, { bucket: string; income: number; expense: number; count: number }>();
             for (const r of rows) {
-              if (r.user_id !== userId || r.transaction_date < start || r.transaction_date >= end) continue;
+              if (r.is_transfer || r.user_id !== userId || r.transaction_date < start || r.transaction_date >= end) {
+                continue;
+              }
               const bkk = new Date(new Date(r.transaction_date).getTime() + 7 * 60 * 60 * 1000);
               const bucket = `${bkk.getUTCFullYear()}-${String(bkk.getUTCMonth() + 1).padStart(2, "0")}`;
               const entry = map.get(bucket) ?? { bucket, income: 0, expense: 0, count: 0 };
@@ -108,7 +118,9 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
             const [userId, start, end] = bindings as [string, string, string];
             const map = new Map<string, { bucket: string; income: number; expense: number; count: number }>();
             for (const r of rows) {
-              if (r.user_id !== userId || r.transaction_date < start || r.transaction_date >= end) continue;
+              if (r.is_transfer || r.user_id !== userId || r.transaction_date < start || r.transaction_date >= end) {
+                continue;
+              }
               const bkk = new Date(new Date(r.transaction_date).getTime() + 7 * 60 * 60 * 1000);
               const bucket = `${bkk.getUTCFullYear()}-${String(bkk.getUTCMonth() + 1).padStart(2, "0")}-${String(bkk.getUTCDate()).padStart(2, "0")}`;
               const entry = map.get(bucket) ?? { bucket, income: 0, expense: 0, count: 0 };
@@ -129,6 +141,9 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
           return { results: rows as T[] };
         },
         async run() {
+          if (sql.includes("INTO category_rules")) {
+            return { meta: { changes: 1 } };
+          }
           if (sql.startsWith("INSERT INTO transactions")) {
             const [
               id,
@@ -141,6 +156,7 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
               source,
               transaction_date,
               category_confirmed,
+              is_transfer,
             ] = bindings as [
               string,
               string,
@@ -152,6 +168,7 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
               string | null,
               string,
               number,
+              number | undefined,
             ];
             if (slip_hash && rows.some((r) => r.user_id === user_id && r.slip_hash === slip_hash)) {
               throw new Error("UNIQUE constraint failed: transactions.user_id, transactions.slip_hash");
@@ -168,6 +185,7 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
               transaction_date,
               created_at: new Date().toISOString(),
               category_confirmed,
+              is_transfer: is_transfer ?? 0,
             });
             return { meta: { changes: 1 } };
           }
@@ -182,12 +200,13 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
             return { meta: { changes: 0 } };
           }
           if (sql.startsWith("UPDATE transactions")) {
-            const [amount, type, category, note, date, confirmed, id, userId] = bindings as [
+            const [amount, type, category, note, date, confirmed, isTransfer, id, userId] = bindings as [
               number,
               "income" | "expense",
               string,
               string | null,
               string,
+              number,
               number,
               string,
               string,
@@ -200,6 +219,7 @@ function createFakeD1(initialRows: Array<Omit<StoredRow, "user_id"> & { user_id?
               row.note = note;
               row.transaction_date = date;
               row.category_confirmed = confirmed;
+              row.is_transfer = isTransfer;
               return { meta: { changes: 1 } };
             }
             return { meta: { changes: 0 } };
@@ -665,17 +685,19 @@ describe("GET /api/transactions/analytics", () => {
       "0003_transaction_source.sql",
       "0004_app_settings.sql",
       "0005_multi_user_auth.sql",
+      "0006_rules_and_transfers.sql",
     ]) {
       sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
     }
     const insert = sqlite.prepare(
-      `INSERT INTO transactions (id, user_id, amount, type, category, transaction_date)
-       VALUES (?, ?, ?, ?, 'อาหาร', ?)`
+      `INSERT INTO transactions (id, user_id, amount, type, category, transaction_date, is_transfer)
+       VALUES (?, ?, ?, ?, 'อาหาร', ?, ?)`
     );
     // 2026-12-30T17:30:00.000Z === 2026-12-31 00:30+07 (Bangkok day 31)
-    insert.run("t1", "owner", 120.5, "expense", "2026-12-30T17:30:00.000Z");
-    insert.run("t2", "owner", 500, "income", "2026-01-01T00:00:00.000Z");
-    insert.run("t3", "other", 9999, "expense", "2026-12-30T17:30:00.000Z");
+    insert.run("t1", "owner", 120.5, "expense", "2026-12-30T17:30:00.000Z", 0);
+    insert.run("t2", "owner", 500, "income", "2026-01-01T00:00:00.000Z", 0);
+    insert.run("t3", "other", 9999, "expense", "2026-12-30T17:30:00.000Z", 0);
+    insert.run("t4", "owner", 7500, "expense", "2026-12-30T17:30:00.000Z", 1);
 
     const db = {
       prepare(sql: string) {
@@ -703,5 +725,170 @@ describe("GET /api/transactions/analytics", () => {
     expect(body.yearSummary).toMatchObject({ income: 500, expense: 120.5, count: 2 });
     expect(body.daily[29]).toMatchObject({ day: 30, expense: 0 });
     expect(body.daily[30]).toMatchObject({ day: 31, expense: 120.5 });
+  });
+});
+
+function createRealSqliteD1(): D1Database {
+  const sqlite = new DatabaseSync(":memory:");
+  for (const file of [
+    "0001_init.sql",
+    "0002_login_attempts_and_category_confirmed.sql",
+    "0003_transaction_source.sql",
+    "0004_app_settings.sql",
+    "0005_multi_user_auth.sql",
+    "0006_rules_and_transfers.sql",
+  ]) {
+    sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
+  }
+  return {
+    prepare(sql: string) {
+      let bindings: (string | number | null)[] = [];
+      const stmt = {
+        bind(...args: (string | number | null)[]) {
+          bindings = args;
+          return stmt;
+        },
+        async first<T>() {
+          return (sqlite.prepare(sql).get(...bindings) as T | undefined) ?? null;
+        },
+        async all<T>() {
+          return { results: sqlite.prepare(sql).all(...bindings) as T[] };
+        },
+        async run() {
+          const res = sqlite.prepare(sql).run(...bindings);
+          return { meta: { changes: Number(res.changes) } };
+        },
+      };
+      return stmt;
+    },
+  } as unknown as D1Database;
+}
+
+describe("server-side category rules, self-transfers, and global search", () => {
+  it("learns recipient rules on confirmed edit and auto-applies to future auto-captured slips", async () => {
+    const db = createRealSqliteD1();
+    const env = { DB: db } as Env;
+    const app = createMountedApp();
+
+    // 1. First slip arrives unconfirmed -> defaults to ทั่วไป
+    const first = await app.request(
+      "/",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: 65,
+          type: "expense",
+          category: "ทั่วไป",
+          note: "โอนให้ ร้านกาแฟอเมซอน",
+          transaction_date: "2026-11-10T03:00:00.000Z",
+          category_confirmed: false,
+        }),
+      },
+      env
+    );
+    expect(first.status).toBe(201);
+    const firstTx = ((await first.json()) as { transaction: StoredRow }).transaction;
+    expect(firstTx.category).toBe("ทั่วไป");
+    expect(firstTx.category_confirmed).toBe(0);
+
+    // 2. User categorizes it as อาหาร -> server learns rule
+    const edit = await app.request(
+      `/${firstTx.id}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category: "อาหาร", category_confirmed: true }),
+      },
+      env
+    );
+    expect(edit.status).toBe(200);
+
+    // 3. Second slip from Android background arrives unconfirmed -> auto-categorized to อาหาร!
+    const second = await app.request(
+      "/",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: 70,
+          type: "expense",
+          category: "ทั่วไป",
+          note: "โอนให้ กาแฟอเมซอน",
+          transaction_date: "2026-12-15T03:00:00.000Z",
+          category_confirmed: false,
+        }),
+      },
+      env
+    );
+    expect(second.status).toBe(201);
+    const secondTx = ((await second.json()) as { transaction: StoredRow }).transaction;
+    expect(secondTx.category).toBe("อาหาร");
+    expect(secondTx.category_confirmed).toBe(1);
+
+    // 4. Mark a self-transfer -> excluded from expense summary AND auto-applied next time
+    const selfTx = await app.request(
+      "/",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: 5000,
+          type: "expense",
+          category: "โอนเอง",
+          note: "โอนให้ นายอนุภาพ บัญชีออม",
+          is_transfer: true,
+          transaction_date: "2026-12-16T03:00:00.000Z",
+          category_confirmed: true,
+        }),
+      },
+      env
+    );
+    expect(selfTx.status).toBe(201);
+
+    const autoSelf = await app.request(
+      "/",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: 3000,
+          type: "expense",
+          category: "ทั่วไป",
+          note: "โอนให้ อนุภาพ บัญชีออม",
+          transaction_date: "2026-12-17T03:00:00.000Z",
+          category_confirmed: false,
+        }),
+      },
+      env
+    );
+    expect(autoSelf.status).toBe(201);
+    const autoSelfTx = ((await autoSelf.json()) as { transaction: StoredRow }).transaction;
+    expect(autoSelfTx.is_transfer).toBe(1);
+    expect(autoSelfTx.category).toBe("โอนเอง");
+
+    // Monthly summary excludes self-transfers (only 70 in Dec, not 8070)
+    const decRes = await app.request("/?month=2026-12", { method: "GET" }, env);
+    const decBody = (await decRes.json()) as { summary: { expense: number; count: number } };
+    expect(decBody.summary.expense).toBe(70);
+    expect(decBody.summary.count).toBe(3);
+
+    // Global search finds across Nov + Dec and isolates users
+    const searchRes = await app.request("/search?q=%E0%B8%81%E0%B8%B2%E0%B9%81%E0%B8%9F", { method: "GET" }, env);
+    expect(searchRes.status).toBe(200);
+    const searchBody = (await searchRes.json()) as {
+      summary: { expense: number; count: number };
+      transactions: StoredRow[];
+    };
+    expect(searchBody.transactions).toHaveLength(2);
+    expect(searchBody.summary.expense).toBe(135);
+    expect(searchBody.summary.count).toBe(2);
+
+    const otherUserSearch = await app.request(
+      "/search?q=%E0%B8%81%E0%B8%B2%E0%B9%81%E0%B8%9F",
+      { method: "GET", headers: { "x-test-user": "someone-else" } },
+      env
+    );
+    expect(((await otherUserSearch.json()) as { transactions: StoredRow[] }).transactions).toHaveLength(0);
   });
 });

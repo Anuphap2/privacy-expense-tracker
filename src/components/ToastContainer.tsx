@@ -1,12 +1,18 @@
-import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, RotateCcw, XCircle } from "lucide-react";
 
 export type ToastVariant = "success" | "error" | "warning" | "info";
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 
 export interface ToastItem {
   id: string;
   variant: ToastVariant;
   title: string;
   description?: string;
+  action?: ToastAction;
 }
 
 interface ToastContainerProps {
@@ -17,10 +23,10 @@ interface ToastContainerProps {
 }
 
 const ICONS = {
-  success: { Icon: CheckCircle2, color: "#6FCF9F" },
-  error: { Icon: XCircle, color: "#FF9C8A" },
-  warning: { Icon: AlertTriangle, color: "#F7BD85" },
-  info: { Icon: Info, color: "#C4CFC9" },
+  success: { Icon: CheckCircle2, color: "#5EDBA5" },
+  error: { Icon: XCircle, color: "#FF9B89" },
+  warning: { Icon: AlertTriangle, color: "#F9C48A" },
+  info: { Icon: Info, color: "#B8C7BF" },
 } as const;
 
 export function ToastContainer({ toasts, onDismiss, onPause, onResume }: ToastContainerProps) {
@@ -36,16 +42,13 @@ export function ToastContainer({ toasts, onDismiss, onPause, onResume }: ToastCo
       className="pointer-events-none fixed inset-x-4 top-[max(0.75rem,env(safe-area-inset-top))] z-[60] flex justify-center"
     >
       {latest && (
-        <button
+        <div
           key={latest.id}
-          type="button"
-          onClick={() => onDismiss(latest.id)}
           onMouseEnter={onPause}
           onMouseLeave={onResume}
           onFocus={onPause}
           onBlur={onResume}
-          aria-label={[latest.title, latest.description, "แตะเพื่อปิด"].filter(Boolean).join(" ")}
-          className="sheet-backdrop pointer-events-auto flex min-h-12 max-w-[min(100%,420px)] items-center gap-3 rounded-2xl border px-4 py-2.5 text-left text-[15px] leading-snug"
+          className="sheet-backdrop pointer-events-auto flex min-h-12 max-w-[min(100%,420px)] items-center gap-3 rounded-full border py-2 pr-3 pl-4 text-left text-[14.5px] leading-snug"
           style={{
             backgroundColor: "var(--toast-bg)",
             color: "var(--toast-fg)",
@@ -53,14 +56,35 @@ export function ToastContainer({ toasts, onDismiss, onPause, onResume }: ToastCo
             boxShadow: "var(--toast-shadow)",
           }}
         >
-          <Icon className="h-5 w-5 shrink-0" style={{ color }} aria-hidden="true" />
-          <span className="min-w-0">
-            <span className="block font-semibold">{latest.title}</span>
-            {latest.description && (
-              <span className="line-clamp-2 block text-[13px] opacity-80">{latest.description}</span>
-            )}
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={() => onDismiss(latest.id)}
+            aria-label={[latest.title, latest.description, "แตะเพื่อปิด"].filter(Boolean).join(" ")}
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          >
+            <Icon className="h-[19px] w-[19px] shrink-0" style={{ color }} aria-hidden="true" />
+            <span className="min-w-0">
+              <span className="block font-semibold">{latest.title}</span>
+              {latest.description && (
+                <span className="line-clamp-1 block text-[12.5px] opacity-75">{latest.description}</span>
+              )}
+            </span>
+          </button>
+          {latest.action && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = latest.action?.onClick;
+                onDismiss(latest.id);
+                fn?.();
+              }}
+              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-white/15 px-3 text-[13px] font-semibold text-white transition-colors hover:bg-white/25 active:scale-95"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              {latest.action.label}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
