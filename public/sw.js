@@ -1,4 +1,4 @@
-const SHELL_CACHE = "dogsearch-shell-v24";
+const SHELL_CACHE = "dogsearch-shell-v25";
 const OCR_CACHE = "dogsearch-ocr-v1";
 const SHARE_CACHE = "slip-share-target-v1";
 const SHARE_INDEX_URL = "/__shared_slips_index__.json";
